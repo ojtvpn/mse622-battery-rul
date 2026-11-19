@@ -3,18 +3,27 @@
 Same data, features, windows, RF selection and LSTM as the paper notebook, with
 the audit fixes applied so each change can be measured:
 
-  1. Out-of-fold (OOF) LSTM embeddings for the XGBoost training set
-     (inner cell-disjoint split), next to the original in-sample embeddings.
+  1. Proper stacking: XGBoost is trained on the LSTM's out-of-fold (OOF) scalar
+     RUL prediction from an inner cell-disjoint split; test rows get the
+     full-fold LSTM's prediction. Raw 48-D hidden states from separately trained
+     LSTMs share no coordinate system, so OOF *embeddings* would be invalid.
+     The original in-sample 48-D embedding hybrid is kept for comparison.
   2. Matched XGBoost budget: the "XGBoost (matched)" baseline uses exactly the
      hybrid's settings, so Hybrid(OOF) - XGBoost(matched) isolates the embedding.
   3. Fold-wise target scale (max training RUL) instead of the global max.
   4. NASA end-of-life variants: 1.4 Ah (paper; B0007 right-censored) and
      1.5 Ah for all four cells (no censoring).
-  5. Several seeds + paired Wilcoxon signed-rank tests over (seed, fold).
+  5. Several seeds; paired Wilcoxon signed-rank test over held-out CELLS, each
+     cell's MAE averaged over seeds (seeds reuse the same splits, so pooling
+     (seed, fold) would be pseudo-replication). NASA has 4 cells: min p = 0.125.
   6. Robustness on ALL folds, perturbing each cell's series before windowing
      (window and current-cycle vector stay consistent), missing entries filled
      by causal forward-fill (training median at cycle 1); zero-fill kept for
-     comparison with the paper.
+     comparison with the paper. Hybrid, matched XGBoost and RF are all perturbed.
+  7. HNEI variant with features clipped to the training cells' 1st-99th
+     percentile before scaling (raw duration spikes up to 9.6e5 s).
+Known minor issue: the inner OOF split reuses the outer fold's scaler, RF
+feature subset and target scale (fit on all outer training cells).
 
 Errors are reported in cycles and, for comparison with the paper tables,
 divided by the dataset's global max RUL (a reporting constant only; training
@@ -53,7 +62,8 @@ NASA_FEATS = ["capacity", "discharge_time", "mean_voltage", "min_voltage", "max_
               "mean_current", "mean_temp", "max_temp", "time_below_3p2V"]
 
 MODELS = ["SVM", "RandomForest", "LSTM", "XGBoost (orig)", "XGBoost (matched)",
-          "Hybrid (in-sample emb)", "Hybrid (OOF emb)"]
+          "Hybrid (in-sample emb)", "Hybrid (OOF stack)"]
+HYB = "Hybrid (OOF stack)"
 
 
 # ----------------------------------------------------------------- data
@@ -163,22 +173,29 @@ def perturb_missing(X, frac, rng, fill_values, mode):
 
 
 # ----------------------------------------------------------------- one run
-def run(cells, feats, win, n_splits, seed, report_scale, do_robust):
+def run(cells, feats, win, n_splits, seed, report_scale, do_robust, clip=False):
     np.random.seed(seed); torch.manual_seed(seed)
     ids = list(cells.keys())
     folds = list(GroupKFold(n_splits=n_splits).split(np.zeros(len(ids)), groups=np.array(ids)))
     per_fold = {m: [] for m in MODELS}
+    per_cell = {m: {} for m in MODELS}
     kept = []
-    robust = {"noise": {}, "missing_ffill": {}, "missing_zero": {}}
+    robust = {r: {"noise": {}, "missing_ffill": {}, "missing_zero": {}}
+              for r in [HYB, "XGBoost (matched)", "RandomForest"]}
     rng = np.random.default_rng(seed)
 
     for fi, (tr_i, te_i) in enumerate(folds):
         tr = [ids[i] for i in tr_i]; te = [ids[i] for i in te_i]
-        scaler = MinMaxScaler().fit(np.concatenate([cells[c][feats].values for c in tr]).astype(np.float32))
-        CX = {c: scaler.transform(cells[c][feats].values.astype(np.float32)).astype(np.float32) for c in ids}
+        raw = {c: cells[c][feats].values.astype(np.float64) for c in ids}
+        if clip:  # clip raw sensor spikes to the training cells' 1st-99th percentile
+            pool = np.concatenate([raw[c] for c in tr])
+            lo, hi = np.percentile(pool, 1, axis=0), np.percentile(pool, 99, axis=0)
+            raw = {c: np.clip(v, lo, hi) for c, v in raw.items()}
+        scaler = MinMaxScaler().fit(np.concatenate([raw[c] for c in tr]))
+        CX = {c: scaler.transform(raw[c]).astype(np.float32) for c in ids}
         CY = {c: cells[c]["RUL"].values.astype(np.float32) for c in ids}
         Str, Ltr, Ytr, tr_idx = build(CX, CY, tr, win)
-        Ste, Lte, Yte, _ = build(CX, CY, te, win)
+        Ste, Lte, Yte, te_idx = build(CX, CY, te, win)
         scale = float(Ytr.max())                     # fold-wise target scale
         ytr = Ytr / scale
 
@@ -190,28 +207,31 @@ def run(cells, feats, win, n_splits, seed, report_scale, do_robust):
         kept.append([feats[k] for k in keep])
         Ltr_s, Lte_s, Str_s, Ste_s = Ltr[:, keep], Lte[:, keep], Str[:, :, keep], Ste[:, :, keep]
 
-        def score(p):
-            return metrics(Yte, p * scale, report_scale)
+        def score(p, m):
+            for c, (a, b) in te_idx.items():
+                per_cell[m].setdefault(c, []).append(float(mean_absolute_error(Yte[a:b], p[a:b] * scale)))
+            per_fold[m].append(metrics(Yte, p * scale, report_scale))
 
-        per_fold["SVM"].append(score(SVR(C=10, gamma="scale").fit(Ltr_s, ytr).predict(Lte_s)))
+        score(SVR(C=10, gamma="scale").fit(Ltr_s, ytr).predict(Lte_s), "SVM")
         rf = RandomForestRegressor(n_estimators=300, random_state=seed, n_jobs=-1).fit(Ltr_s, ytr)
-        per_fold["RandomForest"].append(score(rf.predict(Lte_s)))
+        score(rf.predict(Lte_s), "RandomForest")
         x_o = xgb.XGBRegressor(**XGB_ORIG_PARAMS, random_state=seed, n_jobs=-1).fit(Ltr_s, ytr)
-        per_fold["XGBoost (orig)"].append(score(x_o.predict(Lte_s)))
+        score(x_o.predict(Lte_s), "XGBoost (orig)")
         x_m = xgb.XGBRegressor(**HYB_PARAMS, random_state=seed, n_jobs=-1).fit(Ltr_s, ytr)
-        per_fold["XGBoost (matched)"].append(score(x_m.predict(Lte_s)))
+        score(x_m.predict(Lte_s), "XGBoost (matched)")
 
         lstm = train_lstm(Str_s, ytr)
         lp_te, emb_te = embed(lstm, Ste_s)
         _, emb_tr_in = embed(lstm, Str_s)
-        per_fold["LSTM"].append(score(lp_te))
+        score(lp_te, "LSTM")
 
+        # original hybrid: 48-D embedding, training embeddings in-sample
         h_in = xgb.XGBRegressor(**HYB_PARAMS, random_state=seed, n_jobs=-1).fit(
             np.concatenate([Ltr_s, emb_tr_in], 1), ytr)
-        per_fold["Hybrid (in-sample emb)"].append(score(h_in.predict(np.concatenate([Lte_s, emb_te], 1))))
+        score(h_in.predict(np.concatenate([Lte_s, emb_te], 1)), "Hybrid (in-sample emb)")
 
-        # out-of-fold embeddings: inner cell-disjoint split of the training cells
-        emb_tr_oof = np.zeros_like(emb_tr_in)
+        # stacked hybrid: out-of-fold scalar LSTM prediction (shared coordinate system)
+        oof_pred = np.zeros(len(ytr), np.float32)
         tr_cells_w = [c for c in tr if c in tr_idx]
         n_inner = min(3, len(tr_cells_w))
         for itr_i, iva_i in GroupKFold(n_splits=n_inner).split(
@@ -220,35 +240,36 @@ def run(cells, feats, win, n_splits, seed, report_scale, do_robust):
             rows_tr = np.concatenate([np.arange(*tr_idx[c]) for c in itr])
             rows_va = np.concatenate([np.arange(*tr_idx[c]) for c in iva])
             m_in = train_lstm(Str_s[rows_tr], ytr[rows_tr])
-            _, e = embed(m_in, Str_s[rows_va])
-            emb_tr_oof[rows_va] = e
+            pv, _ = embed(m_in, Str_s[rows_va])
+            oof_pred[rows_va] = pv
         h_oof = xgb.XGBRegressor(**HYB_PARAMS, random_state=seed, n_jobs=-1).fit(
-            np.concatenate([Ltr_s, emb_tr_oof], 1), ytr)
-        per_fold["Hybrid (OOF emb)"].append(score(h_oof.predict(np.concatenate([Lte_s, emb_te], 1))))
+            np.concatenate([Ltr_s, oof_pred[:, None]], 1), ytr)
+        score(h_oof.predict(np.concatenate([Lte_s, lp_te[:, None]], 1)), HYB)
 
         if do_robust:
             med = np.median(np.concatenate([CX[c] for c in tr]), axis=0)
 
-            def eval_pert(fn):
-                PX = {c: fn(CX[c]) for c in te}
+            def eval_pert(kind, lvl, fn):
+                PX = {c: fn(CX[c]) for c in te}          # same perturbed data for every model
                 S, L, Y, _ = build(PX, CY, te, win)
-                _, e = embed(lstm, S[:, :, keep])
-                p = h_oof.predict(np.concatenate([L[:, keep], e], 1))
-                return metrics(Y, p * scale, report_scale)
+                Ls = L[:, keep]
+                lp, _ = embed(lstm, S[:, :, keep])
+                preds = {HYB: h_oof.predict(np.concatenate([Ls, lp[:, None]], 1)),
+                         "XGBoost (matched)": x_m.predict(Ls), "RandomForest": rf.predict(Ls)}
+                for m, p in preds.items():
+                    robust[m][kind].setdefault(lvl, []).append(metrics(Y, p * scale, report_scale))
 
             for s in [0.0, 0.01, 0.02, 0.05, 0.10]:
-                robust["noise"].setdefault(s, []).append(eval_pert(lambda X: perturb_noise(X, s, rng)))
+                eval_pert("noise", s, lambda X: perturb_noise(X, s, rng))
             for f in [0.0, 0.05, 0.10, 0.20, 0.30]:
-                robust["missing_ffill"].setdefault(f, []).append(
-                    eval_pert(lambda X: perturb_missing(X, f, rng, med, "ffill")))
-                robust["missing_zero"].setdefault(f, []).append(
-                    eval_pert(lambda X: perturb_missing(X, f, rng, med, "zero")))
+                eval_pert("missing_ffill", f, lambda X: perturb_missing(X, f, rng, med, "ffill"))
+                eval_pert("missing_zero", f, lambda X: perturb_missing(X, f, rng, med, "zero"))
         print(f"    seed {seed} fold {fi}: test={te} kept={len(keep)} "
-              f"hybOOF MAE={per_fold['Hybrid (OOF emb)'][-1]['MAE_cyc']:.1f} "
+              f"hybSTACK MAE={per_fold[HYB][-1]['MAE_cyc']:.1f} "
               f"hybIN={per_fold['Hybrid (in-sample emb)'][-1]['MAE_cyc']:.1f} "
               f"xgbM={per_fold['XGBoost (matched)'][-1]['MAE_cyc']:.1f} "
               f"RF={per_fold['RandomForest'][-1]['MAE_cyc']:.1f}", flush=True)
-    return per_fold, robust, kept
+    return per_fold, robust, kept, per_cell
 
 
 def mean_sd(vals):
@@ -268,9 +289,11 @@ def summarize(all_runs):
     return out
 
 
-def paired(all_runs, a, b):
-    xa = np.array([d["MAE_cyc"] for r in all_runs for d in r[a]])
-    xb = np.array([d["MAE_cyc"] for r in all_runs for d in r[b]])
+def paired(cell_runs, a, b):
+    """One value per held-out cell: its MAE (cycles) averaged over seeds."""
+    cells = sorted(cell_runs[0][a])
+    xa = np.array([np.mean([r[a][c][0] for r in cell_runs]) for c in cells])
+    xb = np.array([np.mean([r[b][c][0] for r in cell_runs]) for c in cells])
     diff = xa - xb
     try:
         p = float(wilcoxon(xa, xb).pvalue)
@@ -292,8 +315,15 @@ def md_table(title, summ, nseeds):
     return "\n".join(lines) + "\n"
 
 
-def md_robust(title, robust):
-    lines = [f"### {title} — robustness, Hybrid (OOF), mean over all folds (first seed)", "",
+def md_robust(title, robust_all):
+    lines = []
+    for m, r in robust_all.items():
+        lines += md_robust_one(f"{title} — robustness, {m}", r)
+    return "\n".join(lines) + "\n"
+
+
+def md_robust_one(title, robust):
+    lines = [f"#### {title}, mean over all folds (first seed)", "",
              "| Level | Noise R² | Noise MAE | Missing ffill R² | Missing ffill MAE | Missing zero R² | Missing zero MAE |",
              "|---|---|---|---|---|---|---|"]
     ns = sorted(robust["noise"]); ms = sorted(robust["missing_ffill"])
@@ -303,25 +333,29 @@ def md_robust(title, robust):
         lines.append(f"| σ={s:.2f} / {int(f*100)}% | {g('noise','R2',s):.3f} | {g('noise','MAE',s):.3f} | "
                      f"{g('missing_ffill','R2',f):.3f} | {g('missing_ffill','MAE',f):.3f} | "
                      f"{g('missing_zero','R2',f):.3f} | {g('missing_zero','MAE',f):.3f} |")
-    return "\n".join(lines) + "\n"
+    return lines + [""]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", default="42,7,123,2024,31")
     ap.add_argument("--out", default="results_v2")
-    ap.add_argument("--datasets", default="hnei,nasa_eol14,nasa_eol15")
+    ap.add_argument("--epochs", type=int, default=40)
+    ap.add_argument("--datasets", default="hnei,hnei_clip,nasa_eol14,nasa_eol15")
     args = ap.parse_args()
+    global LSTM_EPOCHS
+    LSTM_EPOCHS = args.epochs
     seeds = [int(s) for s in args.seeds.split(",")]
     out = os.path.join(ROOT, args.out); os.makedirs(out, exist_ok=True)
 
     configs = {
         "hnei": ("HNEI (14 cells, 5-fold)", lambda: load_hnei(), HNEI_FEATS, 10, 5),
+        "hnei_clip": ("HNEI, features clipped to train 1-99th pct", lambda: load_hnei(), HNEI_FEATS, 10, 5),
         "nasa_eol14": ("NASA PCoE, EOL 1.4 Ah (paper; B0007 censored)", lambda: load_nasa(1.4), NASA_FEATS, 5, 4),
         "nasa_eol15": ("NASA PCoE, EOL 1.5 Ah (no censoring)", lambda: load_nasa(1.5), NASA_FEATS, 5, 4),
     }
     report = ["# v2 results (fixed pipeline)", "",
-              "Changes vs paper: OOF embeddings, matched XGBoost budget, fold-wise target scale, "
+              "Changes vs paper: OOF stacking of the LSTM prediction, matched XGBoost budget, fold-wise target scale, "
               "multi-seed, coupled all-fold robustness. Normalized errors = cycles / global max RUL "
               "(reporting only).", ""]
     full = {}
@@ -331,25 +365,27 @@ def main():
         cells, info = loader()
         gmax = float(max(df["RUL"].max() for df in cells.values()))
         print(f"\n##### {label} | cells={list(cells)} | global max RUL={gmax:.0f} | {info}", flush=True)
-        runs, robust0, kept0 = [], None, None
+        runs, cell_runs, robust0, kept0 = [], [], None, None
         for i, s in enumerate(seeds):
-            pf, rob, kept = run(cells, feats, win, k, s, gmax, do_robust=(i == 0))
-            runs.append(pf)
+            pf, rob, kept, pc = run(cells, feats, win, k, s, gmax, do_robust=(i == 0),
+                                    clip=key.endswith("_clip"))
+            runs.append(pf); cell_runs.append(pc)
             if i == 0:
                 robust0, kept0 = rob, kept
         summ = summarize(runs)
         tests = {
-            "Hybrid(OOF) vs XGBoost(matched)": paired(runs, "Hybrid (OOF emb)", "XGBoost (matched)"),
-            "Hybrid(OOF) vs RandomForest": paired(runs, "Hybrid (OOF emb)", "RandomForest"),
-            "Hybrid(OOF) vs Hybrid(in-sample)": paired(runs, "Hybrid (OOF emb)", "Hybrid (in-sample emb)"),
-            "XGBoost(matched) vs XGBoost(orig)": paired(runs, "XGBoost (matched)", "XGBoost (orig)"),
+            "Hybrid(OOF stack) vs XGBoost(matched)": paired(cell_runs, HYB, "XGBoost (matched)"),
+            "Hybrid(OOF stack) vs RandomForest": paired(cell_runs, HYB, "RandomForest"),
+            "Hybrid(OOF stack) vs Hybrid(in-sample)": paired(cell_runs, HYB, "Hybrid (in-sample emb)"),
+            "XGBoost(matched) vs XGBoost(orig)": paired(cell_runs, "XGBoost (matched)", "XGBoost (orig)"),
         }
         full[key] = {"label": label, "cells_info": info, "global_max_rul": gmax, "seeds": seeds,
                      "summary": summ, "paired_tests_MAE_cycles": tests, "kept_features_seed0": kept0,
-                     "per_fold": runs,
-                     "robustness_seed0": {kind: {str(l): v for l, v in d.items()} for kind, d in robust0.items()}}
+                     "per_fold": runs, "per_cell_MAE_cyc": cell_runs,
+                     "robustness_seed0": {m: {kind: {str(l): v for l, v in d.items()} for kind, d in r.items()}
+                                          for m, r in robust0.items()}}
         report.append(md_table(label, summ, len(seeds)))
-        report.append("Paired Wilcoxon on MAE (cycles) over (seed, fold); negative diff = first model better:\n")
+        report.append("Paired Wilcoxon over held-out cells (per-cell MAE in cycles, averaged over seeds); negative diff = first model better:\n")
         report.append("| Comparison | pairs | mean diff (cyc) | first better | p |\n|---|---|---|---|---|")
         for n, t in tests.items():
             report.append(f"| {n} | {t['n_pairs']} | {t['mean_diff_cyc']:+.2f} | "
