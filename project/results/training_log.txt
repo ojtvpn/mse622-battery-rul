@@ -1,0 +1,18 @@
+
+########## HNEI ##########
+  [HNEI/raw] Hybrid MAE=0.0326 R2=0.973 | RF R2=0.967
+  [HNEI/EEMD] Hybrid MAE=0.1763 R2=0.306 | RF R2=0.440
+
+==== HNEI EEMD ablation (Hybrid, normalized) ====
+  raw (primary): MAE 0.0326  R2 0.973
+  +EEMD        : MAE 0.1763  R2 0.306
+
+########## NASA PCoE ##########
+  [NASA PCoE/raw] Hybrid MAE=0.1022 R2=0.618 | RF R2=0.668
+  [NASA PCoE/EEMD] Hybrid MAE=0.1618 R2=-0.160 | RF R2=0.481
+
+==== NASA PCoE EEMD ablation (Hybrid, normalized) ====
+  raw (primary): MAE 0.1022  R2 0.618
+  +EEMD        : MAE 0.1618  R2 -0.160
+
+All datasets complete in 399.6s

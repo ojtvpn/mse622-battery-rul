@@ -1,0 +1,55 @@
+{
+  "key": "nasa",
+  "label": "NASA PCoE",
+  "seed": 42,
+  "features": [
+    "capacity",
+    "discharge_time",
+    "mean_voltage",
+    "min_voltage",
+    "max_voltage",
+    "mean_current",
+    "mean_temp",
+    "max_temp",
+    "time_below_3p2V"
+  ],
+  "kept_idx": [
+    0,
+    3
+  ],
+  "kept_features": [
+    "capacity",
+    "min_voltage"
+  ],
+  "importances": [
+    0.8204268429745758,
+    0.015029554438671279,
+    0.04812523684205684,
+    0.060405479307327946,
+    0.008277021989805603,
+    0.035462611116267896,
+    0.003971592351112032,
+    0.004603151723621679,
+    0.003698509256560977
+  ],
+  "target": "RUL",
+  "window": 5,
+  "rul_max": 167.0,
+  "n_cells": 4,
+  "cell_ids": [
+    "B0005",
+    "B0006",
+    "B0007",
+    "B0018"
+  ],
+  "n_windows": 620,
+  "lstm_file": "hybrid_nasa_lstm.pt",
+  "fit_metrics": {
+    "MAE": 0.0013049687258899212,
+    "RMSE": 0.0018787303551632212,
+    "R2": 0.999949038028717,
+    "MAE_cycles": 0.21792977722361684
+  },
+  "build_seconds": 1.4,
+  "note": "Fitted on all cells. In-sample fit metrics below are NOT generalization estimates -- see benchmark_table_nasa.csv for the cell-disjoint cross-validated result."
+}
