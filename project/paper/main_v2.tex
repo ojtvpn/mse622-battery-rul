@@ -397,8 +397,7 @@ cells in one fold and three in the others; this is why the paired differences
 do not equal the gaps between table rows. Seed variation is small (SD over
 seeds $0.8$ cycles for the hybrid, $0.6$ for XGBoost, under $0.1$ for Random
 Forest), so the cell-to-cell spread dominates the uncertainty.
-Fig.~\ref{fig:bench} plots the comparison and Fig.~\ref{fig:traj} a held-out
-trajectory. The $R^2 = 0.974$ recorded here sits alongside the $0.93$ that
+Fig.~\ref{fig:bench} plots the comparison. The $R^2 = 0.974$ recorded here sits alongside the $0.93$ that
 Hafeez \emph{et al.} \cite{pso_multimodel} report on the same HNEI cells
 (Table~\ref{tab:related}); theirs is measured over pooled cycle records, this
 one over cells the model never trained on.
@@ -441,13 +440,6 @@ mean of 5 seeds, with SD error bars over the five cell-disjoint folds.}
 \label{fig:bench}
 \end{figure}
 
-\begin{figure}[!htb]
-\centering
-\includegraphics[width=0.85\columnwidth]{figures/fig_v2_traj_hnei_cliplstm.png}
-\caption{HNEI: true RUL and the predictions of the hybrid and XGBoost for the
-first held-out cell (seed 42).}
-\label{fig:traj}
-\end{figure}
 
 \subsection{What Each Choice Contributes}
 \label{sec:ablation}
@@ -532,13 +524,6 @@ XGBoost        & 0.113 & 0.150 & $0.539\pm0.352$ & $19.0\pm12.4$ \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[!htb]
-\centering
-\includegraphics[width=\columnwidth]{figures/fig_v2_benchmark_nasa_eol14.png}
-\caption{NASA PCoE: MAE in cycles and $R^2$ under leave-one-cell-out
-validation, mean of 5 seeds, with SD error bars over folds.}
-\label{fig:nasabench}
-\end{figure}
 
 \subsection{Robustness Analysis}
 To emulate field conditions, the held-out cells of every fold are perturbed
