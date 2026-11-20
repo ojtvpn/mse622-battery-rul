@@ -10,6 +10,9 @@ on:
       mode:
         description: full or figs
         default: full
+      keys:
+        description: dataset keys for figures
+        default: 'hnei_cliplstm,nasa_eol14'
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -29,7 +32,7 @@ jobs:
           pip freeze | grep -i -E "torch|xgboost|scikit|numpy|pandas|scipy"
       - name: Figures for the v2 paper
         if: github.event.inputs.mode == 'figs'
-        run: python -u src/make_figs_v2.py --out results_v2/figures --summary results_v2_cloud/summary_v2.json
+        run: python -u src/make_figs_v2.py --out results_v2/figures --summary results_v2_cloud/summary_v2.json --keys "${{ github.event.inputs.keys || 'hnei_cliplstm,nasa_eol14' }}"
       - name: Reproduce the paper notebook (original pipeline)
         if: github.event.inputs.mode != 'figs'
         continue-on-error: true

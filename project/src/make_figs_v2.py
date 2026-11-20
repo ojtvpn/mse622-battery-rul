@@ -1,13 +1,16 @@
-"""Figures for the v2 paper (seed 42), built with the same functions as run_v2.py.
+"""Figures for the v2 paper, read from the cloud run's summary_v2.json.
 
-python src/make_figs_v2.py --out results_v2/figures
-Writes, per dataset (hnei_clip, nasa_eol14):
-  fig_v2_benchmark_<k>.png   MAE (cycles) and R2 per model, fold SD error bars
-  fig_v2_traj_<k>.png        true vs predicted RUL for the first held-out cell (hybrid + XGBoost)
-  fig_v2_rfimp_<k>.png       RF importance averaged over folds
-  fig_v2_noise_<k>.png       R2 vs Gaussian noise for hybrid / XGBoost / RF (all folds)
+python src/make_figs_v2.py --summary results_v2_cloud/summary_v2.json --out results_v2/figures \
+       --keys hnei_cliplstm,nasa_eol14
+Per dataset key:
+  fig_v2_benchmark_<k>.png  MAE (cycles) and R2 per model: mean over 5 seeds,
+                            error bars = SD over folds of the seed-averaged fold values
+  fig_v2_noise_<k>.png      R2 vs Gaussian noise (seed 42, all folds, 3 draws) incl. LSTM
+  fig_v2_rfimp_<k>.png      RF importance averaged over folds (seed 42; retrains RF only)
+  fig_v2_traj_<k>.png       true vs predicted RUL, first held-out cell of fold 1 (seed 42;
+                            retrains that fold's models)
 """
-import os, sys, argparse
+import os, sys, json, argparse
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -22,37 +25,48 @@ import xgboost as xgb
 import torch
 
 SHOW = ["SVM", "RandomForest", "LSTM", "XGBoost (matched)", R.HYB]
-LABEL = {"SVM": "SVM", "RandomForest": "RF", "LSTM": "LSTM",
-         "XGBoost (matched)": "XGBoost", R.HYB: "Hybrid"}
+LABEL = {"SVM": "SVM", "RandomForest": "RF", "LSTM": "LSTM", "XGBoost (matched)": "XGBoost", R.HYB: "Hybrid"}
+CFG = {"hnei": ("HNEI", R.load_hnei, R.HNEI_FEATS, 10, 5, False),
+       "hnei_clip": ("HNEI", R.load_hnei, R.HNEI_FEATS, 10, 5, "all"),
+       "hnei_cliplstm": ("HNEI", R.load_hnei, R.HNEI_FEATS, 10, 5, "lstm"),
+       "nasa_eol14": ("NASA PCoE", lambda: R.load_nasa(1.4), R.NASA_FEATS, 5, 4, False),
+       "nasa_eol15": ("NASA PCoE", lambda: R.load_nasa(1.5), R.NASA_FEATS, 5, 4, False)}
 
 
-def fold_models(cells, feats, win, k, seed, clip):
-    """Re-runs the v2 fold loop for seed 42 and returns what the figures need."""
+def views(cells, feats, tr, ids, clip):
+    raw = {c: cells[c][feats].values.astype(np.float64) for c in ids}
+    clipped = raw
+    if clip:
+        pool = np.concatenate([raw[c] for c in tr])
+        lo, hi = np.percentile(pool, 1, axis=0), np.percentile(pool, 99, axis=0)
+        clipped = {c: np.clip(v, lo, hi) for c, v in raw.items()}
+    tree_raw = clipped if clip == "all" else raw
+    st = MinMaxScaler().fit(np.concatenate([tree_raw[c] for c in tr]))
+    ss = MinMaxScaler().fit(np.concatenate([clipped[c] for c in tr]))
+    return ({c: st.transform(tree_raw[c]).astype(np.float32) for c in ids},
+            {c: ss.transform(clipped[c]).astype(np.float32) for c in ids})
+
+
+def fig_models(cells, feats, win, k, clip, seed=42):
     np.random.seed(seed); torch.manual_seed(seed)
     ids = list(cells)
     folds = list(GroupKFold(n_splits=k).split(np.zeros(len(ids)), groups=np.array(ids)))
+    CY = {c: cells[c]["RUL"].values.astype(np.float32) for c in ids}
     imps, traj = [], None
-    noise = {m: {} for m in [R.HYB, "XGBoost (matched)", "RandomForest"]}
-    rng = np.random.default_rng(seed)
     for fi, (tr_i, te_i) in enumerate(folds):
         tr = [ids[i] for i in tr_i]; te = [ids[i] for i in te_i]
-        raw = {c: cells[c][feats].values.astype(np.float64) for c in ids}
-        if clip:
-            pool = np.concatenate([raw[c] for c in tr])
-            lo, hi = np.percentile(pool, 1, axis=0), np.percentile(pool, 99, axis=0)
-            raw = {c: np.clip(v, lo, hi) for c, v in raw.items()}
-        sc = MinMaxScaler().fit(np.concatenate([raw[c] for c in tr]))
-        CX = {c: sc.transform(raw[c]).astype(np.float32) for c in ids}
-        CY = {c: cells[c]["RUL"].values.astype(np.float32) for c in ids}
-        Str, Ltr, Ytr, tr_idx = R.build(CX, CY, tr, win)
+        CXt, CXs = views(cells, feats, tr, ids, clip)
+        Str, _, Ytr, tr_idx = R.build(CXs, CY, tr, win)
+        _, Ltr, _, _ = R.build(CXt, CY, tr, win)
         scale = float(Ytr.max()); ytr = Ytr / scale
-        fs = RandomForestRegressor(n_estimators=200, random_state=seed, n_jobs=-1).fit(Ltr, ytr)
-        imp = fs.feature_importances_; imps.append(imp)
+        imp = RandomForestRegressor(n_estimators=200, random_state=seed, n_jobs=-1).fit(Ltr, ytr).feature_importances_
+        imps.append(imp)
+        if fi > 0:
+            continue
         keep = np.where(imp >= imp.mean() * 0.5)[0]
         if len(keep) < 2:
             keep = np.argsort(imp)[-4:]
         Ltr_s, Str_s = Ltr[:, keep], Str[:, :, keep]
-        rf = RandomForestRegressor(n_estimators=300, random_state=seed, n_jobs=-1).fit(Ltr_s, ytr)
         xm = xgb.XGBRegressor(**R.HYB_PARAMS, random_state=seed, n_jobs=-1).fit(Ltr_s, ytr)
         lstm = R.train_lstm(Str_s, ytr)
         oof = np.zeros(len(ytr), np.float32)
@@ -63,40 +77,31 @@ def fold_models(cells, feats, win, k, seed, clip):
             oof[rva] = R.embed(R.train_lstm(Str_s[rtr], ytr[rtr]), Str_s[rva])[0]
         h = xgb.XGBRegressor(**R.HYB_PARAMS, random_state=seed, n_jobs=-1).fit(
             np.concatenate([Ltr_s, oof[:, None]], 1), ytr)
-
-        def predict(PX, cl):
-            S, L, Y, _ = R.build(PX, CY, cl, win)
-            Ls = L[:, keep]; lp = R.embed(lstm, S[:, :, keep])[0]
-            return Y, {R.HYB: h.predict(np.concatenate([Ls, lp[:, None]], 1)) * scale,
-                       "XGBoost (matched)": xm.predict(Ls) * scale, "RandomForest": rf.predict(Ls) * scale}
-
-        if traj is None:
-            Y, P = predict(CX, [te[0]]); traj = (te[0], Y, P)
-        for s in [0.0, 0.01, 0.02, 0.05, 0.10]:
-            PX = {c: R.perturb_noise(CX[c], s, rng) for c in te}
-            Y, P = predict(PX, te)
-            for m, p in P.items():
-                noise[m].setdefault(s, []).append(R.r2_score(Y, p))
-    return np.mean(imps, 0), traj, noise
+        S, _, Y, _ = R.build(CXs, CY, [te[0]], win)
+        _, L, _, _ = R.build(CXt, CY, [te[0]], win)
+        lp = R.embed(lstm, S[:, :, keep])[0]
+        traj = (te[0], Y, h.predict(np.concatenate([L[:, keep], lp[:, None]], 1)) * scale,
+                xm.predict(L[:, keep]) * scale)
+    return np.mean(imps, 0), traj
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--out", default="results_v2/figures")
-    ap.add_argument("--summary", default="results_v2/summary_v2.json")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="results_v2/figures")
+    ap.add_argument("--summary", default="results_v2_cloud/summary_v2.json")
+    ap.add_argument("--keys", default="hnei_cliplstm,nasa_eol14")
     a = ap.parse_args()
     out = os.path.join(R.ROOT, a.out); os.makedirs(out, exist_ok=True)
-    import json
     summ = json.load(open(os.path.join(R.ROOT, a.summary)))
-    cfg = {"hnei_clip": ("HNEI", R.load_hnei, R.HNEI_FEATS, 10, 5, True),
-           "nasa_eol14": ("NASA PCoE", lambda: R.load_nasa(1.4), R.NASA_FEATS, 5, 4, False)}
     plt.rcParams.update({"font.size": 9})
-    for key, (lab, loader, feats, win, k, clip) in cfg.items():
-        cells, _ = loader()
-        runs = summ[key]["per_fold"][0]   # seed 42
+    for key in a.keys.split(","):
+        lab, loader, feats, win, k, clip = CFG[key]
+        runs = summ[key]["per_fold"]                     # list over seeds
         fig, ax = plt.subplots(1, 2, figsize=(7.2, 2.8)); xs = np.arange(len(SHOW))
         for j, (met, col) in enumerate([("MAE_cyc", "#d8743b"), ("R2", "#3b7dd8")]):
-            mu = [np.mean([d[met] for d in runs[m]]) for m in SHOW]
-            sd = [np.std([d[met] for d in runs[m]]) for m in SHOW]
+            per_fold_mean = {m: np.mean([[d[met] for d in r[m]] for r in runs], axis=0) for m in SHOW}
+            mu = [per_fold_mean[m].mean() for m in SHOW]
+            sd = [per_fold_mean[m].std(ddof=1) for m in SHOW]
             ax[j].bar(xs, mu, yerr=sd, color=col, capsize=3)
             ax[j].set_xticks(xs); ax[j].set_xticklabels([LABEL[m] for m in SHOW], rotation=20)
             ax[j].set_title(f"{'MAE (cycles)' if met == 'MAE_cyc' else 'R$^2$'} — {lab}")
@@ -104,28 +109,33 @@ def main():
                 ax[j].set_ylim(min(0, min(mu) - 0.1), 1.0)
         plt.tight_layout(); plt.savefig(os.path.join(out, f"fig_v2_benchmark_{key}.png"), dpi=220); plt.close()
 
-        imp, traj, noise = fold_models(cells, feats, win, k, 42, clip)
+        rob = summ[key]["robustness_seed0"]
+        plt.figure(figsize=(5.2, 2.8))
+        for m, col in [(R.HYB, "#d8743b"), ("LSTM", "#9b59b6"), ("XGBoost (matched)", "#3b7dd8"),
+                       ("RandomForest", "#3bd87d")]:
+            ss = sorted(rob[m]["noise"], key=float)
+            plt.plot([float(s) for s in ss], [np.mean([d["R2"] for d in rob[m]["noise"][s]]) for s in ss],
+                     "o-", color=col, label=LABEL[m])
+        plt.xlabel("Gaussian noise $\\sigma$ (scaled units)"); plt.ylabel("R$^2$ (mean over folds)")
+        plt.title(f"Noise robustness ({lab})"); plt.legend(fontsize=8); plt.tight_layout()
+        plt.savefig(os.path.join(out, f"fig_v2_noise_{key}.png"), dpi=220); plt.close()
+
+        cells, _ = loader()
+        imp, traj = fig_models(cells, feats, win, k, clip)
         o = np.argsort(imp)
         plt.figure(figsize=(5.2, 2.8))
         plt.barh([feats[i] for i in o], imp[o], color="#3b7dd8")
         plt.xlabel("Mean RF importance"); plt.title(f"RF feature importance ({lab})")
         plt.tight_layout(); plt.savefig(os.path.join(out, f"fig_v2_rfimp_{key}.png"), dpi=220); plt.close()
 
-        c0, Y, P = traj
+        c0, Y, ph, px = traj
         plt.figure(figsize=(5.2, 2.9))
         plt.plot(Y, "k", label="True RUL")
-        plt.plot(P[R.HYB], color="#d8743b", alpha=0.85, label="Hybrid")
-        plt.plot(P["XGBoost (matched)"], color="#3b7dd8", alpha=0.6, lw=0.8, label="XGBoost")
+        plt.plot(ph, color="#d8743b", alpha=0.85, label="Hybrid")
+        plt.plot(px, color="#3b7dd8", alpha=0.6, lw=0.8, label="XGBoost")
         plt.xlabel("Window index"); plt.ylabel("RUL (cycles)")
         plt.title(f"Held-out cell {c0} ({lab})"); plt.legend(); plt.tight_layout()
         plt.savefig(os.path.join(out, f"fig_v2_traj_{key}.png"), dpi=220); plt.close()
-
-        plt.figure(figsize=(5.2, 2.8))
-        for m, col in [(R.HYB, "#d8743b"), ("XGBoost (matched)", "#3b7dd8"), ("RandomForest", "#3bd87d")]:
-            ss = sorted(noise[m]); plt.plot(ss, [np.mean(noise[m][s]) for s in ss], "o-", color=col, label=LABEL[m])
-        plt.xlabel("Gaussian noise $\\sigma$ (scaled units)"); plt.ylabel("R$^2$ (mean over folds)")
-        plt.title(f"Noise robustness ({lab})"); plt.legend(); plt.tight_layout()
-        plt.savefig(os.path.join(out, f"fig_v2_noise_{key}.png"), dpi=220); plt.close()
         print("figures done:", key, flush=True)
 
 
