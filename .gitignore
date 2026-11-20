@@ -17,3 +17,6 @@ project/Submission
 *.pem
 *.key
 .env
+cloud-figs/
+*.aux
+*.blg
