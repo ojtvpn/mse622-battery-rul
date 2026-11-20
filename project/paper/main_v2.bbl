@@ -27,26 +27,31 @@ H.~Zhang, X.~Gui, S.~Zheng, Z.~Lu, Y.~Li, and J.~Bian, ``{BatteryML}: An
   \emph{Int. Conf. on Learning Representations (ICLR)}, 2024, arXiv:2310.14714.
 
 \bibitem{comparative_ml_dl_soh}
-``Comparative analysis of {ML} and {DL} models for data-driven {SOH} estimation
-  of {LIBs} under diverse temperature and load conditions,'' \emph{Batteries
-  (MDPI)}, 2024.
+S.~S. Madani, M.~H{\'e}bert, L.~Boulon, A.~Lupien-B{\'e}dard, and F.~Allard,
+  ``Comparative analysis of {ML} and {DL} models for data-driven {SOH}
+  estimation of {LIBs} under diverse temperature and load conditions,''
+  \emph{Batteries}, vol.~11, no.~11, p. 393, 2025.
 
 \bibitem{iso26262_bms}
-``{ISO} 26262 compliant high-voltage battery system functional safety
-  concept,'' \emph{IRE Journals}, 2023.
-
-\bibitem{xai_bms}
-``{XAI}-driven prognostics for lithium-ion battery management systems,''
-  \emph{Int. J. of Creative Research Thoughts (IJCRT)}, 2024.
-
-\bibitem{edge_distill}
-``When smaller wins: Dual-stage distillation and pareto-guided compression of
-  liquid neural networks for edge battery prognostics,'' \emph{arXiv preprint},
+A.~Jalajakshi, ``{ISO} 26262 compliant high-voltage battery system functional
+  safety concept,'' \emph{IRE Journals}, vol.~8, no.~10, pp. 978--985, Apr.
   2025.
 
+\bibitem{xai_bms}
+J.~Kim, ``{XAI}-driven prognostics for lithium-ion battery management
+  systems,'' \emph{International Journal of Creative Research Thoughts
+  (IJCRT)}, vol.~13, no.~4, Apr. 2025, paper ID IJCRT25A4567.
+
+\bibitem{edge_distill}
+D.~D. Kannan, W.~Li, W.~Zhang, J.~Wang, Z.~W. Seh, and M.-F. Ng, ``When smaller
+  wins: Dual-stage distillation and pareto-guided compression of liquid neural
+  networks for edge battery prognostics,'' arXiv:2601.06227, 2026.
+
 \bibitem{secondlife}
-``Lithium-ion battery second life: Pathways, challenges and outlook,''
-  \emph{Frontiers in Energy Research}, 2024.
+A.~N. Patel, L.~Lander, J.~Ahuja, J.~Bulman, J.~K.~H. Lum, J.~O.~D. Pople,
+  A.~Hales, Y.~Patel, and J.~S. Edge, ``Lithium-ion battery second life:
+  Pathways, challenges and outlook,'' \emph{Frontiers in Chemistry}, vol.~12,
+  p. 1358417, 2024.
 
 \bibitem{rf_21700}
 S.-A. Amamra, ``Random forest-based machine learning model design for
@@ -96,9 +101,9 @@ Z.~Wu and N.~E. Huang, ``Ensemble empirical mode decomposition: A
   Analysis}, vol.~1, no.~1, pp. 1--41, 2009.
 
 \bibitem{shap_lime_ensemble}
-``Interpretable ensemble learning to predict remaining useful life of {Li}-ion
-  battery using {LIME} and {SHAP},'' \emph{ResearchGate preprint (Interpretable
-  ML for Battery Health)}, 2024.
+S.~Roy, M.~Bhattacharya, A.~Das, and D.~Datta, ``Interpretable ensemble
+  learning to predict remaining useful life of {Li}-ion battery using {LIME}
+  and {SHAP},'' \emph{SN Computer Science}, vol.~7, no.~5, p. 521, 2026.
 
 \bibitem{nasa_pcoe}
 B.~Saha and K.~Goebel, ``Battery data set, {NASA} {A}mes prognostics center of
@@ -114,8 +119,9 @@ I.~Vi{\~n}uales, ``Battery remaining useful life ({RUL}) prediction ---
   processed {HNEI} feature dataset,'' GitHub / Kaggle, 2021.
 
 \bibitem{groupwise_cv}
-``Comprehensive machine learning for lithium-ion battery state-of-health
-  estimation using group-wise cross-validation,'' \emph{Hamad Bin Khalifa
-  University (preprint)}, 2024.
+K.~Maher and N.~Yerken, ``Comprehensive machine learning for lithium-ion
+  battery state-of-health estimation using group-wise cross-validation,'' in
+  \emph{Proc. 14th Int. Conf. Renewable Energy Research and Applications
+  (ICRERA)}, 2025, pp. 1465--1468.
 
 \end{thebibliography}
