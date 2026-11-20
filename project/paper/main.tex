@@ -54,8 +54,8 @@ This study therefore chains three components: a random forest for feature
 selection, an LSTM to encode the temporal window, and an XGBoost regressor to
 produce the final Remaining Useful Life (RUL) estimate. The hybrid framework is
 evaluated on two public datasets under a leave-cells-out protocol that keeps
-every cycle of a given cell out of both training and testing, eliminating the
-optimistic bias that random splitting introduces. On the Hawaii Natural Energy
+all cycles of a given cell on one side of the train--test split, eliminating
+the optimistic bias that random splitting introduces. On the Hawaii Natural Energy
 Institute (HNEI) dataset of 14 NMC-LCO 18650 cells, the framework attains a
 normalized mean absolute error of $0.033$, a root mean square error (RMSE) of
 $0.046$, and $R^2 = 0.973$ (approximately 37 cycles). These results are
@@ -516,10 +516,11 @@ order---fast and interpretable. The LSTM captures sequence structure and is
 sensitive to noisy, redundant inputs. XGBoost fits structured regression on
 that learned representation, without native memory of cycle history. Chaining
 the three builds a filtration~$\rightarrow$~memory~$\rightarrow$~regression
-pathway that none of them supplies independently, and the RF importance
-ranking (Fig.~\ref{fig:rfimp}) maintains an accurate record of which physical
-indicators drive each prediction, precisely the evidence a BMS engineer
-requires before signing off on a decision. The standalone LSTM is the weakest
+pathway that none of them supplies independently. The RF importance ranking
+(Fig.~\ref{fig:rfimp}) shows which physical indicators enter the model at all.
+It is a global, stage-1 ranking: it does not explain how the LSTM and XGBoost
+stages arrive at an individual prediction, which would need a per-prediction
+attribution method such as SHAP. The standalone LSTM is the weakest
 learner on HNEI ($R^2 = 0.217$) even though HNEI is the larger dataset. Two
 likely reasons are the large inter-cell scale differences of the two retained
 discharge-time indicators and the fixed 40-epoch schedule without early

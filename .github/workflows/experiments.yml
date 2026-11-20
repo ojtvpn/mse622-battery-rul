@@ -7,6 +7,9 @@ on:
       seeds:
         description: comma-separated seeds
         default: '42,7,123,2024,31'
+      mode:
+        description: full or figs
+        default: full
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -24,15 +27,21 @@ jobs:
           pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
           pip install --quiet numpy pandas scipy scikit-learn xgboost matplotlib jupyter nbconvert ipykernel
           pip freeze | grep -i -E "torch|xgboost|scikit|numpy|pandas|scipy"
+      - name: Figures for the v2 paper
+        if: github.event.inputs.mode == 'figs'
+        run: python -u src/make_figs_v2.py --out results_v2/figures --summary results_v2_cloud/summary_v2.json
       - name: Reproduce the paper notebook (original pipeline)
+        if: github.event.inputs.mode != 'figs'
         continue-on-error: true
         run: |
           jupyter nbconvert --to notebook --execute "devjyoti_saha (program).ipynb" --output reproduced.ipynb --ExecutePreprocessor.timeout=3600
           echo "## Original notebook re-run" >> $GITHUB_STEP_SUMMARY
           for f in results/benchmark_table_hnei.csv results/benchmark_table_nasa.csv; do echo "$f"; cat "$f"; echo '```' >> $GITHUB_STEP_SUMMARY; cat "$f" >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; done
       - name: Smoke test v2 (1 seed, 1 epoch, NASA)
+        if: github.event.inputs.mode != 'figs'
         run: python -u src/run_v2.py --seeds 42 --epochs 1 --datasets nasa_eol14 --out smoke
       - name: Fixed pipeline v2
+        if: github.event.inputs.mode != 'figs'
         run: python -u src/run_v2.py --seeds "${{ github.event.inputs.seeds || '42,7,123,2024,31' }}" --out results_v2
       - name: Summary
         if: always()
