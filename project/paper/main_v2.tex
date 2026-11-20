@@ -143,8 +143,8 @@ NASA B0005/06/07/18, per-cell models &
 Test MAE $0.0157$--$0.0248$, RMSE $0.0197$--$0.0312$ (PSO-tuned, normalized capacity) \\
 \midrule
 \textbf{This work} &
-RF feature filtration $\rightarrow$ LSTM temporal encoder $\rightarrow$ XGBoost
-regression &
+RF feature filtration $\rightarrow$ LSTM window prediction, stacked out-of-fold
+$\rightarrow$ XGBoost regression &
 HNEI, 14 cells, 5-fold \emph{cell-disjoint}; NASA PCoE, 4 cells,
 leave-one-cell-out &
 HNEI: $R^2 = 0.972$, MAE $0.035$ ($39.1$ cycles). NASA: $R^2 = 0.715$,
@@ -261,9 +261,9 @@ Fig.~\ref{fig:rfimp} reports the resulting feature ranking.
 \draw[flow] (xg)  -- node[lbl, right] {regression} (out);
 \end{tikzpicture}}
 \caption{Staged RF$\rightarrow$LSTM$\rightarrow$XGBoost methodology pipeline.
-Random Forest filters the cycle features, the LSTM encodes the temporal window,
-and XGBoost performs the final regression, so no single component carries the
-whole mapping. The validation protocol keeps every cycle of a given cell on one
+Random Forest filters the cycle features, the LSTM predicts RUL from the
+window of past cycles, and XGBoost combines that prediction with the
+current-cycle features, so no single component carries the whole mapping. The validation protocol keeps every cycle of a given cell on one
 side of the split.}
 \label{fig:pipeline}
 \end{figure}
