@@ -39,7 +39,7 @@ jobs:
           for f in results/benchmark_table_hnei.csv results/benchmark_table_nasa.csv; do echo "$f"; cat "$f"; echo '```' >> $GITHUB_STEP_SUMMARY; cat "$f" >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; done
       - name: Smoke test v2 (1 seed, 1 epoch, NASA)
         if: github.event.inputs.mode != 'figs'
-        run: python -u src/run_v2.py --seeds 42 --epochs 1 --datasets nasa_eol14 --out smoke
+        run: python -u src/run_v2.py --seeds 42 --epochs 1 --datasets nasa_eol14,hnei_cliplstm --out smoke
       - name: Fixed pipeline v2
         if: github.event.inputs.mode != 'figs'
         run: python -u src/run_v2.py --seeds "${{ github.event.inputs.seeds || '42,7,123,2024,31' }}" --out results_v2

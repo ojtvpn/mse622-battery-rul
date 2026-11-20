@@ -20,8 +20,13 @@ the audit fixes applied so each change can be measured:
      (window and current-cycle vector stay consistent), missing entries filled
      by causal forward-fill (training median at cycle 1); zero-fill kept for
      comparison with the paper. Hybrid, matched XGBoost and RF are all perturbed.
-  7. HNEI variant with features clipped to the training cells' 1st-99th
-     percentile before scaling (raw duration spikes up to 9.6e5 s).
+  7. HNEI clipping to the training cells' 1st-99th percentile before scaling
+     (raw duration spikes up to 9.6e5 s): "hnei_clip" clips every input;
+     "hnei_cliplstm" clips only the LSTM's sequence inputs, so the tree models
+     (and the hybrid's XGBoost stage) keep their raw features. Clipping ties
+     tail values, so it is not neutral for trees.
+  8. Robustness also covers the standalone LSTM and averages 3 random draws per
+     level; SDs use ddof=1.
 Known minor issue: the inner OOF split reuses the outer fold's scaler, RF
 feature subset and target scale (fit on all outer training cells).
 
@@ -160,8 +165,9 @@ def perturb_noise(X, sigma, rng):
     return (X + rng.normal(0, sigma, X.shape)).astype(np.float32)
 
 
-def perturb_missing(X, frac, rng, fill_values, mode):
-    M = rng.random(X.shape) < frac
+def apply_mask(X, M, fill_values, mode):
+    """Missing entries M filled by causal forward fill (training median at the
+    first cycle) or by zeros (sensor stuck at its floor)."""
     if mode == "zero":
         Xm = X.copy(); Xm[M] = 0.0
         return Xm.astype(np.float32)
@@ -173,29 +179,41 @@ def perturb_missing(X, frac, rng, fill_values, mode):
 
 
 # ----------------------------------------------------------------- one run
+ROBUST_MODELS = [HYB, "XGBoost (matched)", "RandomForest", "LSTM"]
+N_DRAWS = 3   # perturbation draws per level, averaged
+
+
 def run(cells, feats, win, n_splits, seed, report_scale, do_robust, clip=False):
+    """clip: False (no clipping), "all" (tree and LSTM inputs clipped), or
+    "lstm" (only the LSTM's sequence inputs clipped; trees keep raw features)."""
     np.random.seed(seed); torch.manual_seed(seed)
     ids = list(cells.keys())
     folds = list(GroupKFold(n_splits=n_splits).split(np.zeros(len(ids)), groups=np.array(ids)))
     per_fold = {m: [] for m in MODELS}
     per_cell = {m: {} for m in MODELS}
     kept = []
-    robust = {r: {"noise": {}, "missing_ffill": {}, "missing_zero": {}}
-              for r in [HYB, "XGBoost (matched)", "RandomForest"]}
+    robust = {r: {"noise": {}, "missing_ffill": {}, "missing_zero": {}} for r in ROBUST_MODELS}
     rng = np.random.default_rng(seed)
 
     for fi, (tr_i, te_i) in enumerate(folds):
         tr = [ids[i] for i in tr_i]; te = [ids[i] for i in te_i]
         raw = {c: cells[c][feats].values.astype(np.float64) for c in ids}
+        clipped = raw
         if clip:  # clip raw sensor spikes to the training cells' 1st-99th percentile
             pool = np.concatenate([raw[c] for c in tr])
             lo, hi = np.percentile(pool, 1, axis=0), np.percentile(pool, 99, axis=0)
-            raw = {c: np.clip(v, lo, hi) for c, v in raw.items()}
-        scaler = MinMaxScaler().fit(np.concatenate([raw[c] for c in tr]))
-        CX = {c: scaler.transform(raw[c]).astype(np.float32) for c in ids}
+            clipped = {c: np.clip(v, lo, hi) for c, v in raw.items()}
+        tree_raw = clipped if clip == "all" else raw
+        seq_raw = clipped
+        sc_t = MinMaxScaler().fit(np.concatenate([tree_raw[c] for c in tr]))
+        sc_s = MinMaxScaler().fit(np.concatenate([seq_raw[c] for c in tr]))
+        CXt = {c: sc_t.transform(tree_raw[c]).astype(np.float32) for c in ids}   # tree inputs
+        CXs = {c: sc_s.transform(seq_raw[c]).astype(np.float32) for c in ids}    # LSTM inputs
         CY = {c: cells[c]["RUL"].values.astype(np.float32) for c in ids}
-        Str, Ltr, Ytr, tr_idx = build(CX, CY, tr, win)
-        Ste, Lte, Yte, te_idx = build(CX, CY, te, win)
+        Str, _, Ytr, tr_idx = build(CXs, CY, tr, win)
+        _, Ltr, _, _ = build(CXt, CY, tr, win)
+        Ste, _, Yte, te_idx = build(CXs, CY, te, win)
+        _, Lte, _, _ = build(CXt, CY, te, win)
         scale = float(Ytr.max())                     # fold-wise target scale
         ytr = Ytr / scale
 
@@ -247,23 +265,39 @@ def run(cells, feats, win, n_splits, seed, report_scale, do_robust, clip=False):
         score(h_oof.predict(np.concatenate([Lte_s, lp_te[:, None]], 1)), HYB)
 
         if do_robust:
-            med = np.median(np.concatenate([CX[c] for c in tr]), axis=0)
+            med_t = np.median(np.concatenate([CXt[c] for c in tr]), axis=0)
+            med_s = np.median(np.concatenate([CXs[c] for c in tr]), axis=0)
 
-            def eval_pert(kind, lvl, fn):
-                PX = {c: fn(CX[c]) for c in te}          # same perturbed data for every model
-                S, L, Y, _ = build(PX, CY, te, win)
-                Ls = L[:, keep]
-                lp, _ = embed(lstm, S[:, :, keep])
-                preds = {HYB: h_oof.predict(np.concatenate([Ls, lp[:, None]], 1)),
-                         "XGBoost (matched)": x_m.predict(Ls), "RandomForest": rf.predict(Ls)}
-                for m, p in preds.items():
-                    robust[m][kind].setdefault(lvl, []).append(metrics(Y, p * scale, report_scale))
+            def eval_pert(kind, lvl):
+                acc = {m: [] for m in ROBUST_MODELS}
+                for _ in range(N_DRAWS):
+                    PXt, PXs = {}, {}
+                    for c in te:   # one random draw per cell, applied to both input views
+                        if kind == "noise":
+                            N = rng.normal(0, lvl, CXt[c].shape)
+                            PXt[c] = (CXt[c] + N).astype(np.float32); PXs[c] = (CXs[c] + N).astype(np.float32)
+                        else:
+                            M = rng.random(CXt[c].shape) < lvl
+                            mode = "zero" if kind == "missing_zero" else "ffill"
+                            PXt[c] = apply_mask(CXt[c], M, med_t, mode); PXs[c] = apply_mask(CXs[c], M, med_s, mode)
+                    S, _, Y, _ = build(PXs, CY, te, win)
+                    _, L, _, _ = build(PXt, CY, te, win)
+                    Ls = L[:, keep]
+                    lp, _ = embed(lstm, S[:, :, keep])
+                    preds = {HYB: h_oof.predict(np.concatenate([Ls, lp[:, None]], 1)),
+                             "XGBoost (matched)": x_m.predict(Ls), "RandomForest": rf.predict(Ls),
+                             "LSTM": lp}
+                    for m, p in preds.items():
+                        acc[m].append(metrics(Y, p * scale, report_scale))
+                for m in ROBUST_MODELS:
+                    robust[m][kind].setdefault(lvl, []).append(
+                        {k: float(np.mean([a[k] for a in acc[m]])) for k in acc[m][0]})
 
             for s in [0.0, 0.01, 0.02, 0.05, 0.10]:
-                eval_pert("noise", s, lambda X: perturb_noise(X, s, rng))
+                eval_pert("noise", s)
             for f in [0.0, 0.05, 0.10, 0.20, 0.30]:
-                eval_pert("missing_ffill", f, lambda X: perturb_missing(X, f, rng, med, "ffill"))
-                eval_pert("missing_zero", f, lambda X: perturb_missing(X, f, rng, med, "zero"))
+                eval_pert("missing_ffill", f)
+                eval_pert("missing_zero", f)
         print(f"    seed {seed} fold {fi}: test={te} kept={len(keep)} "
               f"hybSTACK MAE={per_fold[HYB][-1]['MAE_cyc']:.1f} "
               f"hybIN={per_fold['Hybrid (in-sample emb)'][-1]['MAE_cyc']:.1f} "
@@ -273,7 +307,7 @@ def run(cells, feats, win, n_splits, seed, report_scale, do_robust, clip=False):
 
 
 def mean_sd(vals):
-    return float(np.mean(vals)), float(np.std(vals))
+    return float(np.mean(vals)), float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
 
 
 def summarize(all_runs):
@@ -285,7 +319,7 @@ def summarize(all_runs):
         for k in ["MAE", "RMSE", "R2", "MAE_cyc"]:
             seed_means = [np.mean([d[k] for d in r[m]]) for r in all_runs]
             out[m][k] = mean_sd(seed_means)
-            out[m][k + "_foldsd_seed0"] = float(np.std([d[k] for d in all_runs[0][m]]))
+            out[m][k + "_foldsd_seed0"] = float(np.std([d[k] for d in all_runs[0][m]], ddof=1))
     return out
 
 
@@ -341,7 +375,7 @@ def main():
     ap.add_argument("--seeds", default="42,7,123,2024,31")
     ap.add_argument("--out", default="results_v2")
     ap.add_argument("--epochs", type=int, default=40)
-    ap.add_argument("--datasets", default="hnei,hnei_clip,nasa_eol14,nasa_eol15")
+    ap.add_argument("--datasets", default="hnei,hnei_clip,hnei_cliplstm,nasa_eol14,nasa_eol15")
     args = ap.parse_args()
     global LSTM_EPOCHS
     LSTM_EPOCHS = args.epochs
@@ -350,7 +384,8 @@ def main():
 
     configs = {
         "hnei": ("HNEI (14 cells, 5-fold)", lambda: load_hnei(), HNEI_FEATS, 10, 5),
-        "hnei_clip": ("HNEI, features clipped to train 1-99th pct", lambda: load_hnei(), HNEI_FEATS, 10, 5),
+        "hnei_clip": ("HNEI, all inputs clipped to train 1-99th pct", lambda: load_hnei(), HNEI_FEATS, 10, 5),
+        "hnei_cliplstm": ("HNEI, only LSTM inputs clipped (trees use raw features)", lambda: load_hnei(), HNEI_FEATS, 10, 5),
         "nasa_eol14": ("NASA PCoE, EOL 1.4 Ah (paper; B0007 censored)", lambda: load_nasa(1.4), NASA_FEATS, 5, 4),
         "nasa_eol15": ("NASA PCoE, EOL 1.5 Ah (no censoring)", lambda: load_nasa(1.5), NASA_FEATS, 5, 4),
     }
@@ -368,7 +403,7 @@ def main():
         runs, cell_runs, robust0, kept0 = [], [], None, None
         for i, s in enumerate(seeds):
             pf, rob, kept, pc = run(cells, feats, win, k, s, gmax, do_robust=(i == 0),
-                                    clip=key.endswith("_clip"))
+                                    clip={"hnei_clip": "all", "hnei_cliplstm": "lstm"}.get(key, False))
             runs.append(pf); cell_runs.append(pc)
             if i == 0:
                 robust0, kept0 = rob, kept
