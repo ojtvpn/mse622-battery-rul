@@ -1,6 +1,6 @@
 """Fixed pipeline (v2) for the RF -> LSTM -> XGBoost battery RUL study.
 
-Same data, features, windows, RF selection and LSTM as the paper notebook, with
+Same data, features, windows, RF selection and LSTM as the original MSE 622 notebook, with
 the audit fixes applied so each change can be measured:
 
   1. Proper stacking: XGBoost is trained on the LSTM's out-of-fold (OOF) scalar
@@ -34,7 +34,7 @@ Errors are reported in cycles and, for comparison with the paper tables,
 divided by the dataset's global max RUL (a reporting constant only; training
 never sees it).
 
-Run from the project folder:  python src/run_v2.py --seeds 42,7,123 --out results_v2
+Run from the repository root:  python src/run_v2.py --seeds 42,7,123 --out results_v2
 """
 import os, glob, json, time, argparse, warnings
 import numpy as np
@@ -390,7 +390,7 @@ def main():
         "nasa_eol15": ("NASA PCoE, EOL 1.5 Ah (no censoring)", lambda: load_nasa(1.5), NASA_FEATS, 5, 4),
     }
     report = ["# v2 results (fixed pipeline)", "",
-              "Changes vs paper: OOF stacking of the LSTM prediction, matched XGBoost budget, fold-wise target scale, "
+              "Changes vs the original MSE 622 notebook: OOF stacking of the LSTM prediction, matched XGBoost budget, fold-wise target scale, "
               "multi-seed, coupled all-fold robustness. Normalized errors = cycles / global max RUL "
               "(reporting only).", ""]
     full = {}

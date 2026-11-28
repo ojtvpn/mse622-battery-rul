@@ -5,19 +5,17 @@
   year         = {2007}
 }
 
-@misc{hnei_dataset,
-  author       = {{Hawaii Natural Energy Institute (HNEI)}},
-  title        = {{HNEI} {NMC-LCO} 18650 Battery Aging Data Set},
-  howpublished = {BatteryArchive.org},
-  year         = {2020}
+@article{hnei_dataset,
+  author  = {Devie, Arnaud and Baure, George and Dubarry, Matthieu},
+  title   = {Intrinsic Variability in the Degradation of a Batch of Commercial 18650 Lithium-Ion Cells},
+  journal = {Energies},
+  volume  = {11},
+  number  = {5},
+  pages   = {1031},
+  year    = {2018},
+  doi     = {10.3390/en11051031}
 }
 
-@misc{vinuales_rul,
-  author       = {Vi{\~n}uales, I.},
-  title        = {Battery Remaining Useful Life ({RUL}) Prediction --- Processed {HNEI} Feature Dataset},
-  howpublished = {GitHub / Kaggle},
-  year         = {2021}
-}
 
 @article{xgblstm_soc_soh,
   author  = {Pralano, Axel Putra and John, Florence Gnana Poovathy and Hermana, Rifki},
@@ -25,8 +23,9 @@
   journal = {Advance Sustainable Science, Engineering and Technology},
   volume  = {8},
   number  = {2},
+  pages   = {02602037},
   year    = {2026},
-  note    = {Online: \url{https://journal2.upgris.ac.id/index.php/asset/article/view/3119}}
+  doi     = {10.26877/asset.v8i2.3119}
 }
 
 @article{lstm_xgb_firefly,
@@ -52,48 +51,67 @@
 }
 
 @article{shap_lime_ensemble,
+  author  = {Roy, Siddhartha and Bhattacharya, Madhubrata and Das, Ajanta and Datta, Debabrata},
   title   = {Interpretable Ensemble Learning to Predict Remaining Useful Life of {Li}-Ion Battery Using {LIME} and {SHAP}},
-  journal = {ResearchGate preprint (Interpretable ML for Battery Health)},
-  year    = {2024}
+  journal = {SN Computer Science},
+  volume  = {7},
+  number  = {5},
+  pages   = {521},
+  year    = {2026},
+  doi     = {10.1007/s42979-026-05126-x}
 }
 
 @article{rf_21700,
   author  = {Amamra, Sid-Ali},
-  title   = {Random Forest-Based Machine Learning Model Design for 21{,}700/5\,Ah Lithium Cell Health Prediction Using Experimental Data},
-  journal = {Physchem (MDPI)},
+  title   = {Random Forest-Based Machine Learning Model Design for 21{,}700/5\,{Ah} Lithium Cell Health Prediction Using Experimental Data},
+  journal = {Physchem},
   volume  = {5},
   number  = {1},
   pages   = {12},
-  year    = {2025}
+  year    = {2025},
+  doi     = {10.3390/physchem5010012}
 }
 
 @inproceedings{batteryml,
   author    = {Zhang, Han and Gui, Xiaofan and Zheng, Shun and Lu, Ziheng and Li, Yuqi and Bian, Jiang},
   title     = {{BatteryML}: An Open-Source Platform for Machine Learning on Battery Degradation},
-  booktitle = {Int. Conf. on Learning Representations (ICLR)},
-  year      = {2024},
-  note      = {arXiv:2310.14714}
+  booktitle = {Proc. Int. Conf. Learning Representations (ICLR)},
+  year      = {2024}
 }
 
-@article{edge_distill,
-  title   = {When Smaller Wins: Dual-Stage Distillation and Pareto-Guided Compression of Liquid Neural Networks for Edge Battery Prognostics},
-  journal = {arXiv preprint},
-  year    = {2025}
+@incollection{edge_distill,
+  author    = {Kannan, Dhivya Dharshini and Li, Wei and Zhang, Wei and Wang, Jianbiao and Seh, Zhi Wei and Ng, Man-Fai},
+  title     = {When Smaller Wins: Dual-Stage Distillation and {Pareto}-Guided Compression of Liquid Neural Networks for Edge Battery Prognostics},
+  booktitle = {Pattern Recognition},
+  series    = {Lecture Notes in Computer Science},
+  publisher = {Springer},
+  address   = {Cham, Switzerland},
+  pages     = {414--429},
+  year      = {2026},
+  doi       = {10.1007/978-3-032-31441-3_28}
 }
 
 @article{comparative_ml_dl_soh,
+  author  = {Madani, Seyed Saeed and H{\'e}bert, Marie and Boulon, Lo{\"\i}c and Lupien-B{\'e}dard, Alexandre and Allard, Fran{\c{c}}ois},
   title   = {Comparative Analysis of {ML} and {DL} Models for Data-Driven {SOH} Estimation of {LIBs} Under Diverse Temperature and Load Conditions},
-  journal = {Batteries (MDPI)},
-  year    = {2024}
+  journal = {Batteries},
+  volume  = {11},
+  number  = {11},
+  pages   = {393},
+  year    = {2025},
+  doi     = {10.3390/batteries11110393}
 }
 
-@article{groupwise_cv,
-  title   = {Comprehensive Machine Learning for Lithium-Ion Battery State-of-Health Estimation Using Group-Wise Cross-Validation},
-  journal = {Hamad Bin Khalifa University (preprint)},
-  year    = {2024}
+@inproceedings{groupwise_cv,
+  author    = {Maher, Kenza and Yerken, Nursultan},
+  title     = {Comprehensive Machine Learning for Lithium-Ion Battery State-of-Health Estimation Using Group-Wise Cross-Validation},
+  booktitle = {Proc. 14th Int. Conf. Renewable Energy Research and Applications (ICRERA)},
+  pages     = {1465--1468},
+  year      = {2025},
+  doi       = {10.1109/ICRERA66237.2025.11283788}
 }
 
-@book{hochreiter_lstm,
+@article{hochreiter_lstm,
   author  = {Hochreiter, S. and Schmidhuber, J.},
   title   = {Long Short-Term Memory},
   journal = {Neural Computation},
@@ -101,7 +119,7 @@
   number  = {8},
   pages   = {1735--1780},
   year    = {1997},
-  publisher = {MIT Press}
+  doi     = {10.1162/neco.1997.9.8.1735}
 }
 
 @inproceedings{chen_xgboost,
@@ -144,19 +162,33 @@
 }
 
 @article{iso26262_bms,
+  author  = {Jalajakshi, A.},
   title   = {{ISO} 26262 Compliant High-Voltage Battery System Functional Safety Concept},
   journal = {IRE Journals},
-  year    = {2023}
+  volume  = {8},
+  number  = {10},
+  pages   = {978--985},
+  month   = apr,
+  year    = {2025}
 }
 
 @article{secondlife,
+  author  = {Patel, Anisha N. and Lander, Laura and Ahuja, Jyoti and Bulman, James and Lum, James K. H. and Pople, Julian O. D. and Hales, Alastair and Patel, Yatish and Edge, Jacqueline S.},
   title   = {Lithium-Ion Battery Second Life: Pathways, Challenges and Outlook},
-  journal = {Frontiers in Energy Research},
-  year    = {2024}
+  journal = {Frontiers in Chemistry},
+  volume  = {12},
+  pages   = {1358417},
+  year    = {2024},
+  doi     = {10.3389/fchem.2024.1358417}
 }
 
 @article{xai_bms,
+  author  = {Kim, JongMyoung},
   title   = {{XAI}-Driven Prognostics for Lithium-Ion Battery Management Systems},
-  journal = {Int. J. of Creative Research Thoughts (IJCRT)},
-  year    = {2024}
+  journal = {International Journal of Creative Research Thoughts (IJCRT)},
+  volume  = {13},
+  number  = {4},
+  month   = apr,
+  year    = {2025},
+  note    = {Paper ID IJCRT25A4567}
 }

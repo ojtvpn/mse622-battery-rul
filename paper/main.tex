@@ -1,5 +1,7 @@
-\documentclass[conference]{IEEEtran}
+% HNICEM 2026 camera-ready version (IEEE conference template, A4, max 6 pages).
+\documentclass[conference,a4paper]{IEEEtran}
 \IEEEoverridecommandlockouts
+\IEEEpubid{\makebox[\columnwidth]{979-8-3195-0856-0/26/\$31.00~\copyright2026 IEEE\hfill}\hspace{\columnsep}\makebox[\columnwidth]{ }}
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{algorithmic}
@@ -27,51 +29,45 @@
 
 \begin{document}
 
-\title{Hybrid Random Forest-LSTM-XGBoost based Remaining Useful Life Prognostics for Lithium-Ion Batteries}
+\title{Hybrid Random Forest-LSTM-XGBoost-Based Remaining Useful Life Prognostics for Lithium-Ion Batteries}
 
 \author{
 \IEEEauthorblockN{Devjyoti Saha}
-\IEEEauthorblockA{\textit{Dept. of Electronics Engineering} \\
+\IEEEauthorblockA{\textit{Graduate School} \\
 \textit{Polytechnic University of the Philippines} \\
-Manila, Philippines}
+Sta. Mesa, Manila, Philippines \\
+devjyotisaha00@gmail.com}
 \and
 \IEEEauthorblockN{Marife A. Rosales}
-\IEEEauthorblockA{\textit{Dept. of Electronics Engineering} \\
+\IEEEauthorblockA{\textit{Graduate School} \\
 \textit{Polytechnic University of the Philippines} \\
-Manila, Philippines}
+Sta. Mesa, Manila, Philippines \\
+marosales@pup.edu.ph}
 }
 
 \maketitle
+\IEEEpubidadjcol
 
 \begin{abstract}
-Safety, cost, and sustainability in electric vehicles and grid storage
-applications depend on accurate knowledge of remaining lithium-ion cell life,
-yet that quantity remains difficult to predict. The prediction task combines
-two distinct demands: noisy structured cycle features, suited to tree ensemble
-methods such as random forests and XGBoost, and path-dependent ageing behavior,
-which sequence models such as Long Short-Term Memory (LSTM) networks represent.
-This study therefore chains three components: a random forest for feature
-selection, an LSTM that predicts Remaining Useful Life (RUL) from a window of
-past cycles, and an XGBoost regressor that combines the current-cycle features
-with the LSTM's out-of-fold prediction. The framework is evaluated on two
-public datasets under a leave-cells-out protocol that keeps all cycles of a
-given cell on one side of the train--test split, with five random seeds, a
-boosting baseline given the same budget as the hybrid, and paired tests over
-held-out cells. On the Hawaii Natural Energy Institute (HNEI) dataset of 14
-NMC-LCO 18650 cells, clipping raw sensor spikes in the LSTM's inputs is
-decisive: it raises the LSTM from $R^2 = 0.22$ to $0.96$. With each tree
-model on its best (raw) features, the hybrid reaches $R^2 = 0.974$ and a
-38.3-cycle mean absolute error, against 41.9 cycles for XGBoost and 40.8 for
-Random Forest. It beats XGBoost on 12 of 14 held-out cells (Wilcoxon
-$p = 0.009$); against Random Forest it wins on 11 of 14, but the difference is
-not significant ($p = 0.08$). Its clearer advantage is robustness: with all
-models on identical inputs, Gaussian noise of $\sigma = 0.01$ leaves the
-hybrid at $R^2 = 0.85$ while XGBoost falls to $0.50$ and Random Forest to
-about zero; at low noise the standalone LSTM is the most tolerant model, and
-the hybrid is the most tolerant of zero-filled data gaps. On the four-cell NASA
-Ames Prognostics Center of Excellence (PCoE) set, the hybrid records the
-lowest error ($R^2 = 0.72$, 15.2 cycles), but four cells cannot support a
-significance claim.
+Predicting the remaining useful life (RUL) of a lithium-ion cell is hard
+because two kinds of signal are mixed. Cycle features are noisy, which
+tree ensembles handle well, while ageing depends on the path a cell has taken,
+which sequence models handle better. We combine the two in three stages. A
+random forest selects the features, a Long Short-Term Memory (LSTM) network
+predicts RUL from the last few cycles, and an XGBoost regressor uses the
+current-cycle features plus the LSTM's out-of-fold prediction. Each cell is
+kept whole on one side of the split, and we use five seeds, a same-budget
+XGBoost baseline and paired tests over held-out cells. On the 14
+NMC-LCO 18650 cells of the Hawaii Natural Energy Institute (HNEI) dataset,
+clipping sensor spikes in the LSTM inputs lifts the LSTM's R-squared from 0.22
+to 0.96. The hybrid reaches an R-squared of 0.974 and a mean absolute error of
+38.3 cycles; XGBoost gets 41.9 and Random Forest 40.8. The hybrid beats XGBoost
+on 12 of 14 held-out cells (Wilcoxon p-value 0.009) and Random Forest on 11 of
+14, though that is not significant (p-value 0.08). Under Gaussian noise of
+standard deviation 0.01 the hybrid still holds an R-squared of 0.85, while XGBoost drops to 0.50 and Random Forest to
+about zero. It also copes best with zero-filled gaps. On the four NASA PCoE
+cells the hybrid again has the lowest error (R-squared 0.72, 15.2 cycles), but
+four cells are too few for a significance test.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -80,34 +76,29 @@ LSTM, XGBoost, random forest, hybrid model, battery management system.
 \end{IEEEkeywords}
 
 \section{Introduction}
-\IEEEPARstart{L}{ithium-ion} batteries serve as the primary power source for
+Lithium-ion batteries serve as the primary power source for
 most of today's electric vehicles (EVs) and stationary grid systems. Every
-cell undergoes capacity fade with use. By convention, a battery reaches
-end-of-life (EOL) once its usable capacity drops to approximately $80\%$ of
-nominal; laboratory benchmarks such as NASA PCoE often use a deeper $70\%$
-cutoff. The number of cycles remaining before that threshold, the Remaining
-Useful Life (RUL), together with the instantaneous State of Health (SOH), are
-the quantities on which predictive maintenance, warranty planning, and safe
-operation ultimately depend \cite{batteryml,comparative_ml_dl_soh}. The open
-problem at present is less a matter of raw accuracy than of deployable trust.
-Several gaps recur consistently. A single model rarely captures the complete
-degradation signal. Black-box networks are also difficult to justify in
-safety-critical BMS decisions, where automotive functional-safety standards
-such as ISO~26262 increasingly require transparent, traceable estimation
-\cite{iso26262_bms,xai_bms}. The operating environment presents additional
-complications: temperature swings, sensor noise, and dropped telemetry are the
-norm rather than the exception. Edge BMS controllers must manage all of these
-conditions within tight memory and compute budgets \cite{edge_distill}.
-Accurate prognostics also support the growing second-life market, where
-end-of-primary grading determines whether a retired pack can be safely
-repurposed for grid storage \cite{secondlife}. Underlying all of these
-considerations is the late-life capacity ``knee'', a sharp, nonlinear
-acceleration of fade that linear and single-family models routinely fail to
-capture.
+cell undergoes capacity fade with use. A cell is usually called end-of-life
+(EOL) once its usable capacity falls to about $80\%$ of nominal, although lab
+sets such as NASA PCoE often use $70\%$. Remaining Useful Life (RUL) is the
+number of cycles left before that point. Along with the State of Health (SOH),
+it is what predictive maintenance, warranty planning and safe operation rely on
+\cite{batteryml,comparative_ml_dl_soh}. Accuracy is no longer the only problem.
+Operators also have to trust an estimate before acting on it. One model seldom
+captures the whole degradation signal, and a black-box network is hard to
+defend in a safety-critical BMS decision; automotive standards such as
+ISO~26262 increasingly ask for estimates that can be traced and explained
+\cite{iso26262_bms,xai_bms}. In the field, temperature swings, sensor noise and
+dropped telemetry happen all the time, and an edge BMS controller has to deal
+with them on little memory and compute \cite{edge_distill}. Second-life use
+depends on prognostics too, since grading at the end of first life decides
+whether a retired pack can go into grid storage \cite{secondlife}. Then there
+is the capacity ``knee'' late in life, a sudden nonlinear speed-up of fade that
+linear and single-family models tend to miss.
 
 \begin{table*}[!t]
 \caption{Representative data-driven battery RUL/SOH studies: models and
-performance \emph{as reported by their authors}. Metrics are not mutually
+performance as reported by their authors. Metrics are not mutually
 comparable, as each study fixes its own dataset, target, error normalization,
 and evaluation split.}
 \label{tab:related}
@@ -158,8 +149,7 @@ MAE $0.091$ ($15.2$ cycles); mean of 5 seeds \\
 \end{table*}
 
 \subsection{Existing Studies and Their Reported Performance}
-Data-driven battery prognostics has advanced considerably over the past
-several years. Tree ensemble methods, Random Forest \cite{breiman_rf,rf_21700}
+Most data-driven prognostic models fall into two families. Tree ensemble methods, Random Forest \cite{breiman_rf,rf_21700}
 and XGBoost \cite{chen_xgboost}, provide strong and interpretable regression
 on hand-crafted cycle features. Recurrent architectures, LSTM networks in
 particular \cite{hochreiter_lstm}, capture the path-dependent degradation
@@ -176,7 +166,7 @@ LIME analyses \cite{shap_lime_ensemble} to XAI-driven BMS frameworks
 \cite{xai_bms} constructed around functional-safety requirements
 \cite{iso26262_bms}. Open datasets have also contributed to more rigorous
 comparison: the NASA Ames PCoE repository \cite{nasa_pcoe}, the HNEI cells
-\cite{hnei_dataset,vinuales_rul}, and the BatteryML benchmark \cite{batteryml}
+\cite{hnei_dataset}, and the BatteryML benchmark \cite{batteryml}
 each make cross-study evaluation more tractable. Table~\ref{tab:related}
 collects the models and the accuracy figures those studies report, as
 published. Two observations emerge. Headline performance numbers are high
@@ -188,43 +178,40 @@ reports test MAE between $0.016$ and $0.025$ across the four NASA cells. Those
 numbers are not comparable with one another. Each study defines its own
 dataset, its own error normalization, and its own target, RUL in cycles for
 some studies and SOH in capacity units for others, so a lower RMSE in one row
-carries no information about a higher RMSE in the next. More consequential
-than the incomparability is the evaluation split. Of the works surveyed, none
-reports a cell-disjoint partition. Hafeez \emph{et al.} \cite{pso_multimodel}
-evaluate on the same HNEI cells used in the present study and report $R^2 =
-0.93$ for their best model under $k$-fold cross-validation over pooled cycle
-records. When cycles from the same cell appear on both sides of the
-train--test split, a learner can interpolate a trajectory it has already
-partly observed, and the resulting score overstates the performance that model
-would achieve on a battery measured for the first time \cite{groupwise_cv}.
-This paper addresses that gap: not a higher number under the standard
-protocol, but a number measured under a more rigorous one.
+carries no information about a higher RMSE in the next. The bigger issue is
+how the data were split. None of the surveyed works reports a cell-disjoint
+partition. Hafeez \emph{et al.} \cite{pso_multimodel} use the same HNEI cells
+we use and report $R^2 = 0.93$ for their best model, with $k$-fold
+cross-validation over pooled cycle records. If cycles of one cell sit in both
+the training and the test data, the learner can fill in a trajectory it has
+partly seen. The score then looks better than what the model would get on a
+battery it meets for the first time \cite{groupwise_cv}. We do not try to beat
+that number under the usual protocol. We measure our own under a stricter one.
 
 \subsection{Contributions}
-The response to these gaps is a hybrid architecture that assigns each component
-the sub-problem it is best suited to learn. This paper contributes a staged
-RF$\rightarrow$LSTM$\rightarrow$XGBoost pipeline that couples feature
-filtration, temporal memory, and nonlinear regression in a single estimator.
-That pipeline is assessed under a rigorous \emph{leave-cells-out} protocol on
-14 HNEI cells, an approach that avoids the optimistic bias of random cycle
-splitting \cite{groupwise_cv} and reports what the model achieves on batteries
-it has never seen. Three further points are specific to this study. First, the
-comparison is controlled: the XGBoost baseline has the same budget as the
-hybrid's regressor, the LSTM output enters the regressor through out-of-fold
-stacking, results are averaged over five seeds, and significance is tested
-over held-out cells. Second, it shows that unclipped sensor spikes, not the
-architecture, account for most of the LSTM's failure on HNEI. Third, it
-measures robustness under Gaussian noise and missing telemetry for the hybrid,
-the standalone LSTM, and both tree baselines on every fold, with all models on
-identical inputs, which shows where the temporal stage earns its cost.
+Our answer is a hybrid in which each part learns the piece of the problem it is
+good at. We propose a staged RF$\rightarrow$LSTM$\rightarrow$XGBoost pipeline:
+feature filtering, then temporal memory, then nonlinear regression, all inside
+one estimator. We test it with a \emph{leave-cells-out} protocol on 14 HNEI
+cells. This removes the optimistic bias of random cycle splits
+\cite{groupwise_cv} and tells us how the model does on batteries it has never
+seen. Three more points are specific to this study. First, the comparison is
+controlled. The XGBoost baseline gets the same budget as the hybrid's
+regressor, the LSTM output reaches the regressor through out-of-fold stacking,
+every result is averaged over five seeds, and significance is tested over
+held-out cells. Second, it shows that unclipped sensor spikes, not the
+architecture, account for most of the LSTM's failure on HNEI. Third, we test
+the hybrid, the LSTM alone and both tree baselines against Gaussian noise and
+missing telemetry on every fold, all on identical inputs, to find out where the
+temporal stage is worth its cost.
 
 
 \section{Methodology}
-\IEEEPARstart{T}{he} conceptual model treats degradation as a cumulative,
-path-dependent sequence rather than a single-cycle snapshot. This section
-describes the two datasets the study is built on, followed by the four
-pipeline stages that act on them, shown end to end in Fig.~\ref{fig:pipeline}.
-Fig.~\ref{fig:rfimp} reports the resulting feature ranking.
+We treat degradation as something that builds up along a path, so the model
+reads a run of cycles instead of one cycle at a time. Below we describe the two
+datasets and then the four pipeline stages, shown end to end in
+Fig.~\ref{fig:pipeline}. Fig.~\ref{fig:rfimp} gives the resulting feature
+ranking.
 
 \begin{figure}[!t]
 \centering
@@ -264,11 +251,11 @@ Fig.~\ref{fig:rfimp} reports the resulting feature ranking.
 \draw[flow] (cat) -- (xg);
 \draw[flow] (xg)  -- node[lbl, right] {regression} (out);
 \end{tikzpicture}}
-\caption{Staged RF$\rightarrow$LSTM$\rightarrow$XGBoost methodology pipeline.
-Random Forest filters the cycle features, the LSTM predicts RUL from the
-window of past cycles, and XGBoost combines that prediction with the
-current-cycle features, so no single component carries the whole mapping. The validation protocol keeps every cycle of a given cell on one
-side of the split.}
+\caption{Staged RF$\rightarrow$LSTM$\rightarrow$XGBoost pipeline. The Random
+Forest filters the cycle features. The LSTM predicts RUL from a window of past
+cycles, and XGBoost adds that prediction to the current-cycle features, so no
+one component has to learn the whole mapping. In validation, all cycles of a
+cell stay on the same side of the split.}
 \label{fig:pipeline}
 \end{figure}
 
@@ -276,48 +263,47 @@ side of the split.}
 \subsubsection{HNEI}
 The primary dataset is the HNEI set of 14 NMC-LCO 18650 cells (nominal
 $2.8$\,Ah) cycled more than 1000 times in a $25\,^{\circ}$C chamber under a
-CC--CV charge and an aggressive discharge \cite{hnei_dataset,vinuales_rul}.
+CC--CV charge and an aggressive discharge \cite{hnei_dataset}\footnote{Processed cycle-level features: \url{https://www.kaggle.com/datasets/ignaciovinuales/battery-remaining-useful-life-rul}.}.
 Each cell contributes $\sim$1050--1080 cycle-level records. From the raw
 charge/discharge curves, eight degradation indicators are derived per cycle:
 discharge time, voltage decrement ($3.6\!\rightarrow\!3.4$\,V), maximum
 discharge voltage, minimum charge voltage, time at $4.15$\,V, constant-current
 time, charging time, and total cycle time. The prediction target is RUL in
 remaining cycles. During training the target is divided by the largest RUL
-among the training cells of each fold. Errors are reported in cycles and, for
-scale-free comparison, divided by the largest RUL in the dataset ($1133$
-cycles); this divisor is a reporting constant only. The processed feature
-files contain raw sensor artifacts: 24 negative $3.6\!\rightarrow\!3.4$\,V
-decrement values, 9 negative time-at-$4.15$\,V values, and isolated duration
-spikes up to $9.6\times10^{5}$\,s, several hundred times the median value of
-the same feature. Section~\ref{sec:prep} describes how they are handled.
+among the training cells of each fold. Errors are reported in cycles and, for a
+scale-free comparison, also divided by the largest RUL in the whole dataset
+($1133$ cycles). That divisor only affects reporting. The processed feature
+files still hold raw sensor artifacts. There are 24 negative
+$3.6\!\rightarrow\!3.4$\,V decrement values and 9 negative time-at-$4.15$\,V
+values, plus isolated duration spikes as large as $9.6\times10^{5}$\,s, a few
+hundred times the median of that feature. Section~\ref{sec:prep} explains how
+we handle them.
 
 \subsubsection{NASA PCoE}
-As an
-independent second evaluation, on a different chemistry and a much smaller
-fleet, the NASA Ames PCoE repository \cite{nasa_pcoe} is used. This includes
-cells B0005, B0006, B0007, and B0018, four LiCoO$_2$ 18650 cells ($2$\,Ah
-nominal) aged through repeated charge/discharge at room temperature. Ten
-fields are read from each discharge cycle. Ambient temperature is constant
-($24\,^{\circ}$C) and is dropped, leaving nine indicators: measured capacity,
-discharge time, mean/min/max voltage, mean current, mean/max temperature, and
-time in the deep-discharge ($<\!3.2$\,V) region. End-of-life is defined by the
-standard $1.4$\,Ah ($70\%$) capacity threshold, and RUL is the number of
-cycles remaining until that threshold is reached. B0005, B0006, and B0018
-cross it at cycles 125, 109, and 97. B0007 never does: it ends testing at
-$1.432$\,Ah (SOH $0.757$), so its EOL is set to its last recorded cycle and its
-RUL labels (maximum 167 cycles) are right-censored. When B0007 is held out,
-its early-life targets exceed every target the three training cells provide,
-and tree-based regressors cannot extrapolate past that range. This censoring
-is a likely contributor to the lower NASA scores; an alternative used in the
-literature is a $1.5$\,Ah threshold for all four cells. With only four cells, the
-study adopts strict leave-one-cell-out (4-fold) validation, the most demanding
-split a fleet this small admits. Each dataset is fit and evaluated
-independently; no model is trained on one and tested on the other, so the NASA
-result measures whether the architecture reproduces, not whether it transfers.
+For a second test on a different chemistry and a much smaller fleet, we use
+the NASA Ames PCoE repository \cite{nasa_pcoe}. It has four LiCoO$_2$ 18650
+cells, B0005, B0006, B0007 and B0018 ($2$\,Ah nominal), aged by repeated
+charge and discharge at room temperature. We read ten fields from each
+discharge cycle. Ambient temperature never changes ($24\,^{\circ}$C), so we
+drop it and keep nine indicators: measured capacity, discharge time,
+mean/min/max voltage, mean current, mean/max temperature, and time spent below
+$3.2$\,V. EOL is the usual $1.4$\,Ah ($70\%$) capacity threshold, and RUL
+counts the cycles left until a cell reaches it. B0005, B0006 and B0018 reach it
+at cycles 125, 109 and 97. B0007 does not. Its test stops at $1.432$\,Ah (SOH
+$0.757$), so we put its EOL at its last recorded cycle, and its RUL labels (up
+to 167 cycles) are right-censored. With B0007 held out, its early-life targets
+are larger than anything in the three training cells, and tree regressors
+cannot predict past that range. This censoring probably explains part of the
+lower NASA scores. Some papers apply a $1.5$\,Ah threshold to all four cells
+instead. Four cells leave little choice, so we use strict leave-one-cell-out
+(4-fold) validation, the hardest split possible here. The two datasets are
+handled separately and no model is trained on one and tested on the other. So
+the NASA run tells us whether the result can be reproduced; it says nothing
+about transfer between datasets.
 \subsection{Preprocessing}
 \label{sec:prep}
-Records are ordered by cycle index per cell, and features are min--max scaled
-with statistics fit on the training cells of each fold only. The LSTM's
+Within each cell, records are sorted by cycle number. Min--max scaling uses
+statistics from the training cells of the fold and nothing else. The LSTM's
 inputs are first clipped to the 1st--99th percentile range of the training
 cells. With the raw spikes left in, min--max scaling compresses all normal
 durations into a narrow band near zero, which a scale-sensitive learner such
@@ -368,9 +354,9 @@ never both: 5 folds for HNEI (14 cells) and 4-fold leave-one-cell-out for NASA
 (4 cells). Each configuration is run with five seeds (42, 7, 123, 2024, 31);
 the splits are fixed, the seeds change model initialization and sampling.
 Performance is reported as MAE, RMSE, and $R^2$, averaged over folds and then
-over seeds. The $\pm$ values in the tables are sample SDs over folds for seed
-42, which reflect cell-to-cell variation; SDs over seeds are given in the
-text. All baselines use the same RF-selected features of each fold: SVR
+over seeds. In the tables, $\pm$ is the sample SD over folds for seed 42, so
+it shows how much the cells differ from each other; SDs over seeds appear in
+the text. All baselines use the same RF-selected features of each fold: SVR
 ($C=10$, RBF kernel), Random Forest (300 trees), LSTM-only, and XGBoost with
 exactly the hybrid regressor's settings, so that the only difference between
 XGBoost and the hybrid is the temporal feature. Pairwise comparisons use the
@@ -384,21 +370,18 @@ and are executed by a GitHub Actions workflow from the accompanying code.
 
 \section{Results and Discussion}
 \subsection{HNEI (14 cells, 5-fold)}
-\IEEEPARstart{T}{able}~\ref{tab:bench} gives the five-seed HNEI benchmark. The
+Table~\ref{tab:bench} gives the five-seed HNEI benchmark. The
 hybrid has the lowest error and highest $R^2$: a 38.3-cycle MAE against 40.8
 for Random Forest and 41.9 for XGBoost. Against XGBoost, which differs from the
 hybrid only by the temporal feature, the gain is consistent: the hybrid is more
 accurate on 12 of 14 held-out cells (mean difference $-3.8$ cycles,
-$p = 0.009$). Against Random Forest it is more accurate on 11 of 14 cells, but
-the margin is smaller ($-2.3$ cycles) and not significant at the 5\% level
-($p = 0.08$). The paired differences are computed with each cell weighted
-equally, whereas the table averages folds, and the five-fold split puts two
-cells in one fold and three in the others; this is why the paired differences
-do not equal the gaps between table rows. Seed variation is small (SD over
+$p = 0.009$). Random Forest is a closer call. The hybrid wins on 11 of 14
+cells (mean difference $-2.3$ cycles), which is not significant at the 5\%
+level ($p = 0.08$). The paired numbers give every cell the same weight, while
+the table averages folds of two or three cells, hence the small mismatch. Seed variation is small (SD over
 seeds $0.8$ cycles for the hybrid, $0.6$ for XGBoost, under $0.1$ for Random
 Forest), so the cell-to-cell spread dominates the uncertainty.
-Fig.~\ref{fig:bench} plots the comparison and Fig.~\ref{fig:traj} a held-out
-trajectory. The $R^2 = 0.974$ recorded here sits alongside the $0.93$ that
+Fig.~\ref{fig:bench} plots the comparison. The $R^2 = 0.974$ recorded here sits alongside the $0.93$ that
 Hafeez \emph{et al.} \cite{pso_multimodel} report on the same HNEI cells
 (Table~\ref{tab:related}); theirs is measured over pooled cycle records, this
 one over cells the model never trained on.
@@ -427,7 +410,7 @@ XGBoost        & 0.037 & 0.053 & $0.964\pm0.013$ & $41.9\pm10.2$ \\
 
 \begin{figure}[!htb]
 \centering
-\includegraphics[width=0.85\columnwidth]{figures/fig_v2_rfimp_hnei_cliplstm.png}
+\includegraphics[width=0.74\columnwidth]{figures/fig_v2_rfimp_hnei_cliplstm.png}
 \caption{Random Forest feature importance on HNEI (raw features), averaged
 over folds for seed 42.}
 \label{fig:rfimp}
@@ -435,19 +418,12 @@ over folds for seed 42.}
 
 \begin{figure}[!htb]
 \centering
-\includegraphics[width=\columnwidth]{figures/fig_v2_benchmark_hnei_cliplstm.png}
+\includegraphics[width=0.9\columnwidth]{figures/fig_v2_benchmark_hnei_cliplstm.png}
 \caption{HNEI: MAE in cycles (lower is better) and $R^2$ (higher is better),
 mean of 5 seeds, with SD error bars over the five cell-disjoint folds.}
 \label{fig:bench}
 \end{figure}
 
-\begin{figure}[!htb]
-\centering
-\includegraphics[width=0.85\columnwidth]{figures/fig_v2_traj_hnei_cliplstm.png}
-\caption{HNEI: true RUL and the predictions of the hybrid and XGBoost for the
-first held-out cell (seed 42).}
-\label{fig:traj}
-\end{figure}
 
 \subsection{What Each Choice Contributes}
 \label{sec:ablation}
@@ -459,10 +435,9 @@ Clipping is not neutral for trees, however. It ties the most extreme values of
 each feature, and on HNEI these include valid early- and late-life cycles, so
 Random Forest loses 2.7 cycles and XGBoost about one cycle when their inputs are
 clipped. Clipping only the LSTM's inputs avoids that loss and gives the best
-hybrid (38.3 cycles). If every model is clipped instead, the hybrid's margin
-looks larger (39.1 against 43.0 and 43.5 cycles, $p = 0.017$ and $0.005$), but
-that comparison handicaps the trees, so this paper does not use it for the
-accuracy claim. The stacked hybrid needs a usable LSTM: without clipping its
+hybrid (38.3 cycles). Clipping every model would make the hybrid look better
+still (39.1 against 43.0 and 43.5 cycles, $p = 0.017$ and $0.005$). We do not
+base the accuracy claim on it, because that setting handicaps the trees. The stacked hybrid needs a usable LSTM: without clipping its
 out-of-fold LSTM estimates are poor and unstable, and it becomes the worst
 tree-based model (59.4 cycles, SD over seeds 19.0). Matching the XGBoost budget
 to the hybrid's (600 vs.\ 400 trees) changes XGBoost by less than one cycle in
@@ -507,8 +482,8 @@ The fold SDs are as large as the gaps, so the held-out cell matters more than
 the model. With the $1.5$\,Ah threshold, which removes B0007's censoring, the
 ordering is the same but the margins shrink: hybrid $9.8$ cycles
 ($R^2 = 0.688$), Random Forest $10.3$ ($0.607$), XGBoost $10.4$ ($0.591$).
-The 1.5\,Ah threshold also lengthens each cell's post-EOL tail, where RUL is
-zero. No clipping is applied to NASA: the largest ratio of a feature's maximum
+A side effect of the 1.5\,Ah threshold is a longer tail after EOL in every
+cell, where RUL is zero. No clipping is applied to NASA: the largest ratio of a feature's maximum
 to its median is $1.85$, so there are no comparable spikes.
 
 \begin{table}[!htb]
@@ -532,13 +507,6 @@ XGBoost        & 0.113 & 0.150 & $0.539\pm0.352$ & $19.0\pm12.4$ \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[!htb]
-\centering
-\includegraphics[width=\columnwidth]{figures/fig_v2_benchmark_nasa_eol14.png}
-\caption{NASA PCoE: MAE in cycles and $R^2$ under leave-one-cell-out
-validation, mean of 5 seeds, with SD error bars over folds.}
-\label{fig:nasabench}
-\end{figure}
 
 \subsection{Robustness Analysis}
 To emulate field conditions, the held-out cells of every fold are perturbed
@@ -547,20 +515,20 @@ Two disturbances are applied to the scaled features: additive Gaussian noise
 of standard deviation $\sigma$, and a random fraction of missing entries.
 Missing entries are filled in two ways: by causal forward fill (the last
 valid value, or the training median at the first cycle), which models dropped
-packets, and by zeros, which model a sensor stuck at its floor. Each level is
-averaged over three random draws. Because $\sigma$ is defined in scaled units,
-the comparison uses the setting in which every model sees the same clipped
-and scaled inputs; on raw features a spike-stretched scale would turn the same
-$\sigma$ into far larger physical noise for the trees. Table~\ref{tab:rob} and
+packets, and by zeros, which model a sensor stuck at its floor. We average
+three random draws per level. Since $\sigma$ is in scaled units, every model
+gets the same clipped and scaled inputs in this test. On raw features the
+spikes stretch the scale, and the same $\sigma$ would mean far more physical
+noise for the trees. Table~\ref{tab:rob} and
 Fig.~\ref{fig:noise} give the HNEI results.
 
-The temporal stage carries the noise tolerance. At $\sigma = 0.01$ the
-standalone LSTM keeps $R^2 = 0.957$ and the hybrid $0.849$, while XGBoost falls
-to $0.498$ and Random Forest to $-0.012$. A likely reason is that the LSTM
-summarizes ten cycles at once, so independent noise on each cycle partly
-averages out, whereas the tree models split on single-cycle values that noise
-pushes across thresholds; the hybrid inherits part of that sensitivity through
-its current-cycle features. At $\sigma = 0.10$ the hybrid ($0.703$) overtakes
+Most of the noise tolerance comes from the temporal stage. At $\sigma = 0.01$
+the LSTM on its own keeps $R^2 = 0.957$ and the hybrid $0.849$. XGBoost falls
+to $0.498$, and Random Forest to $-0.012$. We think the reason is that the LSTM
+reads ten cycles together, so independent noise on each cycle partly cancels.
+A tree splits on single-cycle values, and noise pushes those values across its
+thresholds. The hybrid still gives XGBoost the current-cycle features, so it
+keeps some of that weakness. At $\sigma = 0.10$ the hybrid ($0.703$) overtakes
 the LSTM ($0.677$). Forward-filled gaps barely affect the tree models and the
 hybrid ($R^2 \geq 0.949$ up to $30\%$ missing), because cycle-level indicators
 change slowly between cycles; the LSTM alone drops to $0.882$. Zero-filled gaps
@@ -606,7 +574,7 @@ L = LSTM, X = XGBoost, RF = Random Forest.}
 
 \begin{figure}[!htb]
 \centering
-\includegraphics[width=0.85\columnwidth]{figures/fig_v2_noise_hnei_clip.png}
+\includegraphics[width=0.74\columnwidth]{figures/fig_v2_noise_hnei_clip.png}
 \caption{HNEI: $R^2$ under Gaussian noise, all models on identical clipped
 inputs, mean over five folds and three draws (seed 42).}
 \label{fig:noise}
@@ -620,13 +588,12 @@ outer training cells; the held-out test cells are untouched. The LSTM uses a
 fixed 40-epoch schedule without early stopping or tuning, so the temporal stage
 is likely not at its best. Stage 1 is not ablated: no model is run on the full
 feature set. The robustness study uses one seed. The NASA results rest on four
-cells and cannot be tested for significance. Finally, the RF importance ranking
-(Fig.~\ref{fig:rfimp}) shows which indicators enter the model; it does not
-explain individual predictions of the LSTM and XGBoost stages, which would need
-a per-prediction attribution method such as SHAP.
+cells and cannot be tested for significance. Finally, the RF ranking (Fig.~\ref{fig:rfimp}) shows which
+indicators enter the model, not why the LSTM and XGBoost stages make a given
+prediction; that would need an attribution method such as SHAP.
 
 \section{Conclusion and Future Work}
-\IEEEPARstart{T}{his} work developed and tested a staged RF--LSTM--XGBoost
+This work developed and tested a staged RF--LSTM--XGBoost
 pipeline for Li-ion RUL prognostics under strict cell-disjoint validation, with
 a matched boosting baseline, out-of-fold stacking, five seeds, and paired tests
 over held-out cells. On HNEI, with the LSTM's inputs clipped and every tree
@@ -650,11 +617,6 @@ transfer learning, with a censoring-aware EOL rule, to small fleets such as
 NASA PCoE. Code, data, and the workflow that produces every number accompany
 this paper.
 
-% IEEEtran typesets the bibliography under an unnumbered \section*{\refname}.
-% Advance the section counter once and fold the number into \refname, so the
-% heading renders as "V. References" in the normal section style.
-\refstepcounter{section}
-\renewcommand{\refname}{\thesection.\hspace{1em}References}
 \bibliographystyle{IEEEtran}
 \bibliography{references}
 

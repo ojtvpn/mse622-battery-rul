@@ -1,6 +1,6 @@
 """Figures for the v2 paper, read from the cloud run's summary_v2.json.
 
-python src/make_figs_v2.py --summary results_v2_cloud/summary_v2.json --out results_v2/figures \
+python src/make_figs_v2.py --summary results/summary_v2.json --out results_v2/figures \
        --keys hnei_cliplstm,nasa_eol14
 Per dataset key:
   fig_v2_benchmark_<k>.png  MAE (cycles) and R2 per model: mean over 5 seeds,
@@ -88,7 +88,7 @@ def fig_models(cells, feats, win, k, clip, seed=42):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="results_v2/figures")
-    ap.add_argument("--summary", default="results_v2_cloud/summary_v2.json")
+    ap.add_argument("--summary", default="results/summary_v2.json")
     ap.add_argument("--keys", default="hnei_cliplstm,nasa_eol14")
     a = ap.parse_args()
     out = os.path.join(R.ROOT, a.out); os.makedirs(out, exist_ok=True)

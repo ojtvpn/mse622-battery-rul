@@ -1,7 +1,8 @@
 name: experiments
+# push: quick check (1 seed, 1 epoch). Run workflow: the paper's full 5-seed run, or figures only.
 on:
   push:
-    paths: ['project/src/**', 'project/data/**', 'project/*.ipynb', '.github/workflows/**']
+    paths: ['src/**', 'data/**', '.github/workflows/**']
   workflow_dispatch:
     inputs:
       seeds:
@@ -17,9 +18,6 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    defaults:
-      run:
-        working-directory: project
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,24 +26,17 @@ jobs:
       - name: Install CPU PyTorch + libs
         run: |
           pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
-          pip install --quiet numpy pandas scipy scikit-learn xgboost matplotlib jupyter nbconvert ipykernel
+          pip install --quiet numpy pandas scipy scikit-learn xgboost matplotlib
           pip freeze | grep -i -E "torch|xgboost|scikit|numpy|pandas|scipy"
-      - name: Figures for the v2 paper
-        if: github.event.inputs.mode == 'figs'
-        run: python -u src/make_figs_v2.py --out results_v2/figures --summary results_v2_cloud/summary_v2.json --keys "${{ github.event.inputs.keys || 'hnei_cliplstm,nasa_eol14' }}"
-      - name: Reproduce the paper notebook (original pipeline)
-        if: github.event.inputs.mode != 'figs'
-        continue-on-error: true
-        run: |
-          jupyter nbconvert --to notebook --execute "devjyoti_saha (program).ipynb" --output reproduced.ipynb --ExecutePreprocessor.timeout=3600
-          echo "## Original notebook re-run" >> $GITHUB_STEP_SUMMARY
-          for f in results/benchmark_table_hnei.csv results/benchmark_table_nasa.csv; do echo "$f"; cat "$f"; echo '```' >> $GITHUB_STEP_SUMMARY; cat "$f" >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; done
-      - name: Smoke test v2 (1 seed, 1 epoch, NASA)
-        if: github.event.inputs.mode != 'figs'
-        run: python -u src/run_v2.py --seeds 42 --epochs 1 --datasets nasa_eol14,hnei_cliplstm --out smoke
-      - name: Fixed pipeline v2
-        if: github.event.inputs.mode != 'figs'
-        run: python -u src/run_v2.py --seeds "${{ github.event.inputs.seeds || '42,7,123,2024,31' }}" --out results_v2
+      - name: Quick check (1 seed, 1 epoch)
+        if: github.event_name == 'push'
+        run: python -u src/run_v2.py --seeds 42 --epochs 1 --datasets nasa_eol14,hnei_cliplstm --out results_v2
+      - name: Full pipeline (paper run)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'figs'
+        run: python -u src/run_v2.py --seeds "${{ github.event.inputs.seeds }}" --out results_v2
+      - name: Figures
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'figs'
+        run: python -u src/make_figs_v2.py --out results_v2/figures --summary results/summary_v2.json --keys "${{ github.event.inputs.keys }}"
       - name: Summary
         if: always()
         run: test -f results_v2/tables.md && cat results_v2/tables.md >> $GITHUB_STEP_SUMMARY || true
@@ -53,7 +44,4 @@ jobs:
         if: always()
         with:
           name: results
-          path: |
-            project/results_v2
-            project/results
-            project/reproduced.ipynb
+          path: results_v2
